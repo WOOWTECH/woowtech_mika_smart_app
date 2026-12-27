@@ -211,7 +211,7 @@ private final class SiteModeKeys: LearningKeyStore {
                   "actual reload request is GET with new preference")
         try check(browser.webView === originalView, "reload keeps same WebView")
         try check(browser.interactionProposal == nil && browser.interactionError != nil, "old proposal remains rejected")
-        try check(workspace.siteModeNotice?.contains("正在重新整理") == true, "GET immediate apply notice")
+        try check(workspace.siteModeNotice == "已換成電腦版，這個網站下次也用電腦版", "GET immediate apply notice (Play browser_switched_desktop)")
         // Synthetic responses cannot serve a subsequent network reload. This
         // fixture intercepts that action; runHTTPFixture proves actual GET
         // completion against the existing gated HTTP server, including cookies.

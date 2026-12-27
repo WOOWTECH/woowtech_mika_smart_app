@@ -49,6 +49,30 @@ final class BrowserSiteRegistryTests: XCTestCase {
         XCTAssertFalse(state.isSignedIn(site: "example.com"))
     }
 
+    /// Play's BrowserFavorites.add appends a site to the person's own ones (adding it again moves it last), so
+    /// the tiles run in the order they were added; BrowserFavorites.contains finds a page's website among them.
+    func testOwnSitesRunInTheOrderAddedLikePlay() throws {
+        var state = BrowserLibraryState()
+        try state.bookmark(url: URL(string: "https://first-site.com/a")!, title: "First", at: day)
+        try state.bookmark(url: URL(string: "https://second-site.com/b")!, title: "Second", at: day.addingTimeInterval(1))
+        try state.bookmark(url: URL(string: "https://third-site.com/c")!, title: "Third", at: day.addingTimeInterval(2))
+        XCTAssertEqual(state.frequentSites.map(\.site), ["first-site.com", "second-site.com", "third-site.com"])
+        try state.bookmark(url: URL(string: "https://www.first-site.com/again")!, title: "Again", at: day.addingTimeInterval(3))
+        XCTAssertEqual(state.frequentSites.map(\.site), ["second-site.com", "third-site.com", "first-site.com"],
+                       "Adding a website again moves it last")
+        XCTAssertEqual(state.frequentSites.last?.bookmark?.title, "Again", "The newest bookmark is the website's tile")
+
+        try state.recordVisit(host: "mail.visited-site.com", source: .webTask, at: day)
+        XCTAssertEqual(state.frequentSite(containing: "shop.second-site.com")?.site, "second-site.com",
+                       "Another host of a website in 常用網站 is in it too")
+        XCTAssertEqual(state.frequentSite(containing: "visited-site.com")?.bookmark, nil, "A registry tile counts too")
+        XCTAssertNotNil(state.frequentSite(containing: "visited-site.com"))
+        XCTAssertNil(state.frequentSite(containing: "elsewhere-site.com"))
+        XCTAssertNil(state.frequentSite(containing: nil))
+        state.hideFrequentSite(host: "visited-site.com")
+        XCTAssertNil(state.frequentSite(containing: "visited-site.com"), "A hidden website is not in it")
+    }
+
     func testAtMostElevenTilesAndCrossOnlyHides() throws {
         var state = BrowserLibraryState()
         for index in 0..<15 {

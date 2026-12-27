@@ -79,8 +79,9 @@ struct MemoryDataView: View {
     // Like Play's import, any tool Play or this app knows may be mentioned.
     private let toolNames = LearningStore.skillToolNames
 
+    /// Android MemoryUi.pendingCount: the pending memories the search shows, plus the skill drafts.
     private var pendingCount: Int {
-        store.memory.memories.filter { $0.status == .pending }.count + store.skills.pending.count
+        matchingMemories(status: .pending).count + store.skills.pending.count
     }
 
     private func showRequestedPendingSkills() {
@@ -559,19 +560,24 @@ struct MemoryDataView: View {
     private func skillDetail(_ skill: PersonalSkill) -> String? {
         let state: String? = skill.status == .suspended ? copy.text(.skillSuspended)
             : skill.status == .trial ? copy.text(.skillTrial) : nil
-        // Android SkillRow.recent: the last three results; a run nobody checked says nothing.
-        let recent = skill.outcomes.filter { $0 != .unreviewed }.suffix(3).map { outcome -> String in
-            switch outcome {
-            case .verified: return copy.text(.outcomeVerified)
-            case .unverified: return copy.text(.outcomeUnverified)
-            case .verifierRejected: return copy.text(.outcomeReturned)
-            default: return copy.text(.outcomeFailed)
-            }
-        }
+        let recent = Self.recentOutcomes(skill.outcomes).map { copy.text($0) }
         let parts = [skill.source == .user ? copy.text(.skillUserCreated) : nil,
                      skill.source == .imported ? copy.text(.skillImported) : nil, state,
                      recent.isEmpty ? nil : copy.text(.skillRecent, recent.joined(separator: " · "))].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Android SkillsUi.row recent: the last three results as they were recorded (outcomes.takeLast(3)),
+    /// each through outcomeLabel, where anything not verified, unverified or sent back reads 沒辦成.
+    static func recentOutcomes(_ outcomes: [SkillResult]) -> [MemoryDataKey] {
+        outcomes.suffix(3).map { outcome in
+            switch outcome {
+            case .verified: return .outcomeVerified
+            case .unverified: return .outcomeUnverified
+            case .verifierRejected: return .outcomeReturned
+            default: return .outcomeFailed
+            }
+        }
     }
 
     /// Android's skill ActionSheet: 看全文 / 收起全文, 分享技能, 恢復上一版 when there is one, and 刪除 at once.
@@ -589,7 +595,9 @@ struct MemoryDataView: View {
         if let previous = store.skills.revisions.reversed().first(where: { $0.name == skill.name && $0.canRestore }) {
             actions.append(MemorySheetAction(id: "skills.action.restore", title: copy.text(.restorePrevious)) {
                 store.mutateSkills {
-                    _ = try $0.restoreRevision(id: previous.id, expectedCurrentHash: skill.fingerprint, availableToolNames: toolNames)
+                    // Android restorePreviousSkill: any failure reads skill_restore_failed.
+                    do { _ = try $0.restoreRevision(id: previous.id, expectedCurrentHash: skill.fingerprint, availableToolNames: toolNames) }
+                    catch { throw SkillRestoreFailure() }
                 }
             })
         }
@@ -750,7 +758,8 @@ struct MemoryDataView: View {
                             imported: { segment = .pending; self.dialog = .notice(copy.text(.skillImportedNotice)) })
         case .editSkill(let draft):
             SkillEditDialog(store: store, draft: draft, toolNames: toolNames, copy: copy,
-                            close: { self.dialog = nil }, imported: { segment = .skills; self.dialog = nil })
+                            // Android approveSkill leaves the page on 待確認.
+                            close: { self.dialog = nil }, imported: { self.dialog = nil })
         case .clear(let stage):
             BotDialogSurface {
                 BotDialogTitle(text: copy.text(stage == 1 ? .clearQuestion : .clearSure))

@@ -22,7 +22,10 @@ import XCTest
             .browserChromeShareUnavailable, .browserChromeMore, .browserChromeWebsite,
             .browserChromeCopyLink, .browserChromeOpenOutside,
             .browserChromeRemoveBookmark, .browserChromeAddBookmark,
-            .browserChromeSwitchMobile, .browserChromeSwitchDesktop, .browserChromeDone
+            .browserChromeSwitchMobile, .browserChromeSwitchDesktop, .browserChromeDone,
+            // Play's 更多 rows' second line and its toasts (platform-diff.md F1).
+            .browserKeepDesktop, .browserKeepMobile, .browserSwitchedDesktop, .browserSwitchedMobile,
+            .browserFavorited, .browserUnfavorited, .browserLinkCopied
         ]
         // The library sheet (bookmark list) and find in page were removed like the
         // Play build, so their three strings are no longer shown or listed here.
@@ -31,7 +34,7 @@ import XCTest
         // has no explanation paragraph or automation notice. The start page's
         // suggestion help went with Android woow.27's start page (ccd80fd2), and
         // 3ecb024b took it off this list.
-        XCTAssertEqual(messages.count, 45)
+        XCTAssertEqual(messages.count, 52)
         for language in AppDisplayLanguage.allCases {
             let localizer = AppLocalizer(language: language)
             for message in messages {
@@ -58,9 +61,10 @@ import XCTest
         XCTAssertEqual(hant.text(.browserPageAskResearch), "問渥屋助理研究此網站")
         XCTAssertEqual(simplifiedSystem.text(.browserPageAskResearch), "問渥屋助理研究此網站")
         XCTAssertEqual(english.text(.browserPageAskResearch), "Ask woowtech agent to research this site")
-        XCTAssertEqual(hant.text(.browserChromeOpenOutside), "在其他 App 開啟")
-        XCTAssertEqual(simplifiedSystem.text(.browserChromeOpenOutside), "在其他 App 開啟")
-        XCTAssertEqual(english.text(.browserChromeOpenOutside), "Open in another app")
+        // Play browser_open_outside: the page goes to the system browser.
+        XCTAssertEqual(hant.text(.browserChromeOpenOutside), "在其他瀏覽器裡開啟")
+        XCTAssertEqual(simplifiedSystem.text(.browserChromeOpenOutside), "在其他瀏覽器裡開啟")
+        XCTAssertEqual(english.text(.browserChromeOpenOutside), "Open in another browser")
 
         let page = "%n browser.start.recent 🧋"
         let query = "%1$@ browser.chrome.search.match"

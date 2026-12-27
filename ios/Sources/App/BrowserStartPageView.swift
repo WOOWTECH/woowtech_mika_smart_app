@@ -288,7 +288,13 @@ struct BrowserStartPageView: View {
         return VStack(spacing: 0) {
             Button(action: onSubmit) {
                 HStack(spacing: 12) {
-                    Image(systemName: isSearch ? "magnifyingglass" : "globe").frame(width: 28, height: 28)
+                    // Play's SuggestionCard: the search mark, the address's site tile, or a globe without a host.
+                    if !isSearch, let host = target?.host, !host.isEmpty {
+                        siteTile(host, size: 28)
+                    } else {
+                        Image(systemName: isSearch ? "magnifyingglass" : "globe").font(.caption)
+                            .frame(width: 28, height: 28).background(palette.neutral, in: RoundedRectangle(cornerRadius: 8))
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(isSearch ? localizer.text(.browserSearchQuoted(query: cleanQuery)) : cleanQuery)
                             .lineLimit(1).foregroundStyle(palette.primary)

@@ -23,6 +23,9 @@ private struct LearningSnapshot: Codable {
 
 /// A line under the chat after Play's RunLearning (RunLearning.kt:85-157,
 /// strings_task.xml skill_learned / skill_verified / skill_suspended).
+/// 恢復上一版 could not put the previous version back (Android restorePreviousSkill's skill_restore_failed).
+struct SkillRestoreFailure: Error, Equatable {}
+
 struct ChatSkillNote: Equatable, Identifiable {
     enum Kind: Equatable {
         /// A new draft waits under 待確認; 看看 opens it.
@@ -717,6 +720,7 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
             case .invalidState: return "個人檔案狀態無效；原資料保留，變更未套用。"
             }
         }
+        if error is SkillRestoreFailure { return "恢復舊技能失敗，請稍後重試。" }
         if let authoring = error as? SkillAuthoringError { return authoring.errorDescription ?? "技能未儲存。" }
         if let catalog = error as? SkillCatalogError { return catalog.errorDescription ?? "內建技能未匯入。" }
         if let memory = error as? MemoryError {
@@ -733,6 +737,9 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
             switch skill {
             case .unknownTool: return "裡面提到了渥屋助理沒有的工具"
             case .sensitiveContent: return "這類資訊我不會記"
+            // Android SKILL_PROBLEMS invalid_name and missing_description.
+            case .invalidName: return "技能名只能用小寫字母、數字和連字元"
+            case .missingDescription: return "要寫一句描述（description）"
             case .changedSinceRead: return "原技能已變化，這份更新草稿沒有覆蓋它。請重新檢視後再起草。"
             case .draftPending: return "已經有一份同名草稿在等你確認，先處理那份。"
             case .builtinName: return "和內建技能重名了，改個名字再試。"

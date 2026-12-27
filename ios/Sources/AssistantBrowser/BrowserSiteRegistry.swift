@@ -62,15 +62,18 @@ extension BrowserLibraryState {
     /// Play's BrowserFavorites.LIMIT: eleven sites and the ＋ tile, three rows of four.
     public static let maximumFrequentSites = 11
 
-    /// Play's BrowserFavorites.combine: bookmarks first (in their order), then the
-    /// registry's sites (signed in first, then the latest visit); one tile per
-    /// website, hidden ones left out, at most eleven.
+    /// Play's BrowserFavorites.combine: the person's own sites first, in the order
+    /// they were added (adding a website again moves it last, as Play's add does),
+    /// then the registry's sites (signed in first, then the latest visit); one tile
+    /// per website, hidden ones left out, at most eleven.
     public var frequentSites: [BrowserFrequentSite] {
         let hidden = Set(hiddenSites)
         let bySite = Dictionary(grouping: signInSites) { BrowserSiteKey.of($0.host) }
         func signedIn(_ site: String) -> Bool { bySite[site]?.contains(where: \.signedIn) ?? false }
         var tiles: [BrowserFrequentSite] = []
         var seen = Set<String>()
+        // Bookmarks are kept newest first: each website's newest bookmark is its tile,
+        // and the tiles then run from the earliest added to the latest.
         for page in bookmarks {
             guard let raw = page.url.host else { continue }
             let host = BrowserSignInSite.key(raw) ?? raw.lowercased()
@@ -78,6 +81,7 @@ extension BrowserLibraryState {
             guard !hidden.contains(site), seen.insert(site).inserted else { continue }
             tiles.append(BrowserFrequentSite(site: site, host: host, url: page.url, bookmark: page, signedIn: signedIn(site)))
         }
+        tiles.reverse()
         for entry in signInList {
             let site = BrowserSiteKey.of(entry.host)
             guard !hidden.contains(site), seen.insert(site).inserted,
@@ -86,6 +90,14 @@ extension BrowserLibraryState {
             tiles.append(BrowserFrequentSite(site: site, host: host, url: url, bookmark: nil, signedIn: signedIn(site)))
         }
         return Array(tiles.prefix(Self.maximumFrequentSites))
+    }
+
+    /// Play's BrowserFavorites.contains: the tile of [host]'s website among the
+    /// 常用網站 shown, or nil when it has none.
+    public func frequentSite(containing host: String?) -> BrowserFrequentSite? {
+        guard let host, !host.isEmpty else { return nil }
+        let site = BrowserSiteKey.of(BrowserSignInSite.key(host) ?? host.lowercased())
+        return frequentSites.first { $0.site == site }
     }
 
     /// Play's BrowserFavorites.loggedIn: some host of [host]'s website is signed in here.

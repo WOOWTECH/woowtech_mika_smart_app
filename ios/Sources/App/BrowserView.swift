@@ -521,7 +521,13 @@ struct BrowserView: View {
                         .disabled(browser.loadedURL == nil || browser.isRunning || browser.isInteracting)
                         .accessibilityIdentifier("browser.more.reload")
                     if let url = safeShareURL {
-                        Button(localizer.text(.browserChromeCopyLink)) { UIPasteboard.general.url = url; showMore = false }
+                        Button(localizer.text(.browserChromeCopyLink)) {
+                            UIPasteboard.general.url = url; showMore = false
+                            #if WOOWTECHBOT
+                            // Play's browser_link_copied (Android 13 and later show the system's own notice).
+                            workspace.notify(.browserLinkCopied)
+                            #endif
+                        }
                             .accessibilityIdentifier("browser.more.copy")
                         Button(localizer.text(.browserChromeOpenOutside)) {
                             guard scenePhase == .active, workspace.available,
@@ -535,6 +541,23 @@ struct BrowserView: View {
                                   || workspace.isClearingWebsiteData || browser.externalOpenURL == nil)
                         .accessibilityValue(browser.externalOpenURL?.absoluteString ?? "")
                         .accessibilityIdentifier("browser.more.openOutside")
+                        #if WOOWTECHBOT
+                        // Play's BrowserMoreSheet: 從常用移除 while this page's website is one of the 常用網站 tiles
+                        // (BrowserFavorites.contains), otherwise 加入常用網站; each says what it did.
+                        if let tile = workspace.frequentSite(containing: url) {
+                            Button(localizer.text(.browserChromeRemoveBookmark), role: .destructive) {
+                                workspace.removeFrequentSite(tile); showMore = false
+                                workspace.notify(.browserUnfavorited)
+                            }.accessibilityIdentifier("browser.more.removeFavorite")
+                        } else {
+                            Button(localizer.text(.browserChromeAddBookmark)) {
+                                workspace.addBookmark(); showMore = false
+                                workspace.notify(.browserFavorited)
+                            }
+                                .disabled(!workspace.available)
+                                .accessibilityIdentifier("browser.more.addFavorite")
+                        }
+                        #else
                         if let saved = workspace.library.bookmarks.first(where: { $0.url == url }) {
                             Button(localizer.text(.browserChromeRemoveBookmark), role: .destructive) {
                                 workspace.removeBookmark(saved.id); showMore = false
@@ -544,6 +567,7 @@ struct BrowserView: View {
                                 .disabled(!workspace.available)
                                 .accessibilityIdentifier("browser.more.addFavorite")
                         }
+                        #endif
                     }
                     Button(localizer.text(.downloadTitle)) { opensDownloads = true; showMore = false }
                         .accessibilityIdentifier("browser.more.downloads")
@@ -558,10 +582,21 @@ struct BrowserView: View {
                     }
                     if browser.manualSiteModeHost != nil {
                         let desktop = workspace.library.userSiteModes.mode(for: browser.loadedURL?.host) == .desktop
-                        Button(localizer.text(desktop ? .browserChromeSwitchMobile : .browserChromeSwitchDesktop)) {
+                        // Play: 換回手機版／換成電腦版 with 這個網站下次也用手機版／電腦版 under it.
+                        let title = localizer.text(desktop ? .browserChromeSwitchMobile : .browserChromeSwitchDesktop)
+                        let keep = localizer.text(desktop ? .browserKeepMobile : .browserKeepDesktop)
+                        Button {
                             workspace.setManualSiteMode(desktop ? .mobile : .desktop)
                             showMore = false
-                        }.accessibilityIdentifier("browser.more.siteMode")
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title)
+                                Text(keep).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityLabel(title)
+                        .accessibilityHint(keep)
+                        .accessibilityIdentifier("browser.more.siteMode")
                     }
                 }
             }

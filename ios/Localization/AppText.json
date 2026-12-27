@@ -495,6 +495,33 @@
       }
     },
     {
+      "case": "learningSkillInvalidName",
+      "key": "learning.skillInvalidName",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "技能名只能用小寫字母、數字和連字元",
+        "en": "Skill names may only use lowercase letters, digits and hyphens"
+      }
+    },
+    {
+      "case": "learningSkillMissingDescription",
+      "key": "learning.skillMissingDescription",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "要寫一句描述（description）",
+        "en": "Needs a one-line description"
+      }
+    },
+    {
+      "case": "learningSkillRestoreFailed",
+      "key": "learning.skillRestoreFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "恢復舊技能失敗，請稍後重試。",
+        "en": "Couldn’t restore the old skill. Try again later."
+      }
+    },
+    {
       "case": "learningSaveFailed",
       "key": "learning.saveFailed",
       "parameters": [],
@@ -2741,15 +2768,6 @@
       }
     },
     {
-      "case": "browserModeReloading",
-      "key": "browser.mode.reloading",
-      "parameters": [],
-      "translations": {
-        "zh-Hant": "網站偏好已儲存，正在重新整理此頁以套用。",
-        "en": "Site preference saved; reloading this page to apply it."
-      }
-    },
-    {
       "case": "browserModeDeferred",
       "key": "browser.mode.deferred",
       "parameters": [],
@@ -3354,8 +3372,8 @@
       "key": "browser.chrome.close.page",
       "parameters": [],
       "translations": {
-        "zh-Hant": "關閉網頁並返回起始頁",
-        "en": "Close page and return to start"
+        "zh-Hant": "關閉網頁",
+        "en": "Close page"
       }
     },
     {
@@ -3400,7 +3418,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "重新整理",
-        "en": "Reload"
+        "en": "Refresh"
       }
     },
     {
@@ -3602,7 +3620,7 @@
       "key": "browser.chrome.back",
       "parameters": [],
       "translations": {
-        "zh-Hant": "上一頁",
+        "zh-Hant": "返回",
         "en": "Back"
       }
     },
@@ -3611,7 +3629,7 @@
       "key": "browser.chrome.forward",
       "parameters": [],
       "translations": {
-        "zh-Hant": "下一頁",
+        "zh-Hant": "前進",
         "en": "Forward"
       }
     },
@@ -3629,8 +3647,8 @@
       "key": "browser.chrome.share",
       "parameters": [],
       "translations": {
-        "zh-Hant": "分享連結",
-        "en": "Share link"
+        "zh-Hant": "分享",
+        "en": "Share"
       }
     },
     {
@@ -3674,8 +3692,8 @@
       "key": "browser.chrome.open.outside",
       "parameters": [],
       "translations": {
-        "zh-Hant": "在其他 App 開啟",
-        "en": "Open in another app"
+        "zh-Hant": "在其他瀏覽器裡開啟",
+        "en": "Open in another browser"
       }
     },
     {
@@ -3701,8 +3719,8 @@
       "key": "browser.chrome.switch.mobile",
       "parameters": [],
       "translations": {
-        "zh-Hant": "切換為手機版",
-        "en": "Switch to mobile"
+        "zh-Hant": "換回手機版",
+        "en": "Switch to mobile version"
       }
     },
     {
@@ -3710,8 +3728,8 @@
       "key": "browser.chrome.switch.desktop",
       "parameters": [],
       "translations": {
-        "zh-Hant": "切換為電腦版",
-        "en": "Switch to desktop"
+        "zh-Hant": "換成電腦版",
+        "en": "Switch to desktop version"
       }
     },
     {
@@ -3721,6 +3739,69 @@
       "translations": {
         "zh-Hant": "完成",
         "en": "Done"
+      }
+    },
+    {
+      "case": "browserKeepDesktop",
+      "key": "browser.keepDesktop",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這個網站下次也用電腦版",
+        "en": "This site will use the desktop version next time too"
+      }
+    },
+    {
+      "case": "browserKeepMobile",
+      "key": "browser.keepMobile",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這個網站下次也用手機版",
+        "en": "This site will use the mobile version next time too"
+      }
+    },
+    {
+      "case": "browserSwitchedDesktop",
+      "key": "browser.switchedDesktop",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已換成電腦版，這個網站下次也用電腦版",
+        "en": "Switched to desktop; this site will use it next time too"
+      }
+    },
+    {
+      "case": "browserSwitchedMobile",
+      "key": "browser.switchedMobile",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已換回手機版，這個網站下次也用手機版",
+        "en": "Switched to mobile; this site will use it next time too"
+      }
+    },
+    {
+      "case": "browserFavorited",
+      "key": "browser.favorited",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已加入常用網站",
+        "en": "Added to favorites"
+      }
+    },
+    {
+      "case": "browserUnfavorited",
+      "key": "browser.unfavorited",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已從常用網站移除",
+        "en": "Removed from favorites"
+      }
+    },
+    {
+      "case": "browserLinkCopied",
+      "key": "browser.linkCopied",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "連結已複製",
+        "en": "Link copied"
       }
     },
     {

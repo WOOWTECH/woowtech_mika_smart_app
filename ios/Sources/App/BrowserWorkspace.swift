@@ -153,7 +153,9 @@ final class BrowserWorkspace: ObservableObject {
                 if session === selected { reloading = applied }
             }
         }
-        siteModeNoticeText = reloading ? .browserModeReloading
+        // Play's toast after 換成電腦版／換回手機版 when the page reloads in the new version; a page that cannot
+        // safely reload keeps it for the next manual navigation and says so.
+        siteModeNoticeText = reloading ? (mode == .desktop ? .browserSwitchedDesktop : .browserSwitchedMobile)
             : .browserModeDeferred
         return true
     }
@@ -419,6 +421,10 @@ final class BrowserWorkspace: ObservableObject {
     func openFrequentSite(_ site: BrowserFrequentSite) {
         open(site.url, signInFor: site.signedIn ? nil : site.host)
     }
+    /// Play's BrowserFavorites.contains: the 常用網站 tile of [url]'s website, if it has one.
+    func frequentSite(containing url: URL) -> BrowserFrequentSite? {
+        library.frequentSite(containing: url.host)
+    }
     /// Play's BrowserFavorites.remove (b13): × takes a bookmark away and keeps the website out of 常用網站.
     func removeFrequentSite(_ site: BrowserFrequentSite) {
         _ = update { library in
@@ -517,7 +523,8 @@ final class BrowserWorkspace: ObservableObject {
     }
     static let signInConfirmWait: TimeInterval = 2.5
 
-    private func notify(_ text: AppText) {
+    /// A short notice at the bottom of the browser (Play's toast), gone after two seconds.
+    func notify(_ text: AppText) {
         let notice = BrowserSiteNotice(text: text)
         siteNotice = notice
         Task { @MainActor [weak self] in

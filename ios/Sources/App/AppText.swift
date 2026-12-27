@@ -54,6 +54,9 @@ enum AppText: Equatable {
     case learningSkillTooLong
     case learningSkillCapacity
     case learningSkillInvalid
+    case learningSkillInvalidName
+    case learningSkillMissingDescription
+    case learningSkillRestoreFailed
     case learningSaveFailed
     case archiveDeleteNotSaved
     case archiveReadFailed
@@ -294,7 +297,6 @@ enum AppText: Equatable {
     case browserSaveError
     case browserClearNotStopped
     case browserClearRemaining
-    case browserModeReloading
     case browserModeDeferred
     case browserBookmarks
     case browserClearing
@@ -396,6 +398,13 @@ enum AppText: Equatable {
     case browserChromeSwitchMobile
     case browserChromeSwitchDesktop
     case browserChromeDone
+    case browserKeepDesktop
+    case browserKeepMobile
+    case browserSwitchedDesktop
+    case browserSwitchedMobile
+    case browserFavorited
+    case browserUnfavorited
+    case browserLinkCopied
     case languageAppearanceTitle
     case settingsHomeBasic
     case settingsHomeModel
@@ -1574,6 +1583,9 @@ enum AppText: Equatable {
         case .learningSkillTooLong: return "learning.skillTooLong"
         case .learningSkillCapacity: return "learning.skillCapacity"
         case .learningSkillInvalid: return "learning.skillInvalid"
+        case .learningSkillInvalidName: return "learning.skillInvalidName"
+        case .learningSkillMissingDescription: return "learning.skillMissingDescription"
+        case .learningSkillRestoreFailed: return "learning.skillRestoreFailed"
         case .learningSaveFailed: return "learning.saveFailed"
         case .archiveDeleteNotSaved: return "archive.deleteNotSaved"
         case .archiveReadFailed: return "archive.readFailed"
@@ -1814,7 +1826,6 @@ enum AppText: Equatable {
         case .browserSaveError: return "browser.save.error"
         case .browserClearNotStopped: return "browser.clear.not.stopped"
         case .browserClearRemaining: return "browser.clear.remaining"
-        case .browserModeReloading: return "browser.mode.reloading"
         case .browserModeDeferred: return "browser.mode.deferred"
         case .browserBookmarks: return "browser.bookmarks"
         case .browserClearing: return "browser.clearing"
@@ -1916,6 +1927,13 @@ enum AppText: Equatable {
         case .browserChromeSwitchMobile: return "browser.chrome.switch.mobile"
         case .browserChromeSwitchDesktop: return "browser.chrome.switch.desktop"
         case .browserChromeDone: return "browser.chrome.done"
+        case .browserKeepDesktop: return "browser.keepDesktop"
+        case .browserKeepMobile: return "browser.keepMobile"
+        case .browserSwitchedDesktop: return "browser.switchedDesktop"
+        case .browserSwitchedMobile: return "browser.switchedMobile"
+        case .browserFavorited: return "browser.favorited"
+        case .browserUnfavorited: return "browser.unfavorited"
+        case .browserLinkCopied: return "browser.linkCopied"
         case .languageAppearanceTitle: return "language.appearance.title"
         case .settingsHomeBasic: return "settings.home.basic"
         case .settingsHomeModel: return "settings.home.model"
@@ -3287,6 +3305,9 @@ enum AppText: Equatable {
         case .learningSkillTooLong: return "技能太長了，最多 4000 字"
         case .learningSkillCapacity: return "技能或版本紀錄已達儲存上限；現有資料保留，這次變更未儲存。"
         case .learningSkillInvalid: return "這份技能的格式不對，沒有收下"
+        case .learningSkillInvalidName: return "技能名只能用小寫字母、數字和連字元"
+        case .learningSkillMissingDescription: return "要寫一句描述（description）"
+        case .learningSkillRestoreFailed: return "恢復舊技能失敗，請稍後重試。"
         case .learningSaveFailed: return "無法確認儲存結果。請重新讀取並檢視資料，再決定是否重試。"
         case .archiveDeleteNotSaved: return "刪除未儲存，原對話仍保留。請解鎖後重試。"
         case .archiveReadFailed: return "無法讀取加密對話，原檔保留且不會被覆寫。請解鎖後重新讀取。"
@@ -3527,7 +3548,6 @@ enum AppText: Equatable {
         case .browserSaveError: return "無法確認瀏覽資料的儲存結果。請重新讀取並檢視後，再決定下一步。"
         case .browserClearNotStopped: return "網頁尚未完全停止，網站資料未清除；請重試。"
         case .browserClearRemaining: return "部分網站資料仍保留，請重新確認。"
-        case .browserModeReloading: return "網站偏好已儲存，正在重新整理此頁以套用。"
         case .browserModeDeferred: return "網站偏好已儲存；為避免重送表單或自動化操作，此頁不會重新整理，下次手動導覽時套用。"
         case .browserBookmarks: return "常用網站"
         case .browserClearing: return "正在清除網站資料…"
@@ -3589,7 +3609,7 @@ enum AppText: Equatable {
         case .browserYesterday: return "昨天"
         case .browserSearchQuoted: return "搜尋「%1$@」"
         case .browserOpenURL: return "開啟網址"
-        case .browserChromeClosePage: return "關閉網頁並返回起始頁"
+        case .browserChromeClosePage: return "關閉網頁"
         case .browserChromeAddressPlaceholder: return "搜尋或輸入網址"
         case .browserChromeEditAddress: return "改網址"
         case .browserChromeClearInput: return "清空"
@@ -3615,20 +3635,27 @@ enum AppText: Equatable {
         case .browserChromeSiteMode: return "網站顯示偏好"
         case .browserChromeDesktop: return "電腦版"
         case .browserChromeMobile: return "手機版"
-        case .browserChromeBack: return "上一頁"
-        case .browserChromeForward: return "下一頁"
+        case .browserChromeBack: return "返回"
+        case .browserChromeForward: return "前進"
         case .browserChromeHome: return "起始頁"
-        case .browserChromeShare: return "分享連結"
+        case .browserChromeShare: return "分享"
         case .browserChromeShareUnavailable: return "此頁無可分享的公開連結"
         case .browserChromeMore: return "更多"
         case .browserChromeWebsite: return "網頁"
         case .browserChromeCopyLink: return "複製連結"
-        case .browserChromeOpenOutside: return "在其他 App 開啟"
+        case .browserChromeOpenOutside: return "在其他瀏覽器裡開啟"
         case .browserChromeRemoveBookmark: return "從常用移除"
         case .browserChromeAddBookmark: return "加入常用網站"
-        case .browserChromeSwitchMobile: return "切換為手機版"
-        case .browserChromeSwitchDesktop: return "切換為電腦版"
+        case .browserChromeSwitchMobile: return "換回手機版"
+        case .browserChromeSwitchDesktop: return "換成電腦版"
         case .browserChromeDone: return "完成"
+        case .browserKeepDesktop: return "這個網站下次也用電腦版"
+        case .browserKeepMobile: return "這個網站下次也用手機版"
+        case .browserSwitchedDesktop: return "已換成電腦版，這個網站下次也用電腦版"
+        case .browserSwitchedMobile: return "已換回手機版，這個網站下次也用手機版"
+        case .browserFavorited: return "已加入常用網站"
+        case .browserUnfavorited: return "已從常用網站移除"
+        case .browserLinkCopied: return "連結已複製"
         case .languageAppearanceTitle: return "語言與外觀"
         case .settingsHomeBasic: return "常用"
         case .settingsHomeModel: return "模型"

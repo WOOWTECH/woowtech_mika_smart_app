@@ -91,6 +91,7 @@ extension AppText {
         .learningMemoryDuplicate, .learningMemoryStale, .learningMemoryFailed, .learningSkillUnknownTool,
         .learningSkillSensitive, .learningSkillChanged, .learningSkillDraftPending, .learningSkillBuiltinName,
         .learningSkillMissingSection, .learningSkillTooLong, .learningSkillCapacity, .learningSkillInvalid,
+        .learningSkillInvalidName, .learningSkillMissingDescription, .learningSkillRestoreFailed,
         .learningSaveFailed, .archiveDeleteNotSaved, .archiveReadFailed,
         // Default titles the browser library gives tabs it has no page title for.
         .browserTabNew, .browserTabSignIn, .browserTabPage,

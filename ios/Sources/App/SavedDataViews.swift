@@ -300,7 +300,7 @@ struct SavedRoutesView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(copy.text(.routesSaved)).scaledFont(size: 15.5).foregroundStyle(palette.ink)
-                        Text(copy.text(.routeCountDetail, Int64(count))).scaledFont(size: 13).foregroundStyle(palette.hint)
+                        Text(copy.text(count == 1 ? .routeCountDetailOne : .routeCountDetail, Int64(count))).scaledFont(size: 13).foregroundStyle(palette.hint)
                             .accessibilityIdentifier("routes.count")
                     }
                     Spacer(minLength: 8)

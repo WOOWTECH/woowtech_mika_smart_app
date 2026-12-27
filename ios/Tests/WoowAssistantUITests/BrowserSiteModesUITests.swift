@@ -38,7 +38,8 @@ final class BrowserSiteModesUITests: XCTestCase {
         let reloaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND value == %@", ""), object: note)
         XCTAssertEqual(XCTWaiter.wait(for: [reloaded], timeout: 30), .completed, "Known manual GET must reload and replace the form field")
         XCTAssertTrue(app.staticTexts["browser.siteMode.notice"].exists)
-        XCTAssertTrue(app.staticTexts["browser.siteMode.notice"].label.contains("正在重新整理"))
+        // Play browser_switched_desktop.
+        XCTAssertEqual(app.staticTexts["browser.siteMode.notice"].label, "已換成電腦版，這個網站下次也用電腦版")
         // Like Play's page bar, the address pill carries a 電腦版 tag.
         let pill = app.buttons["browser.addressPill"]
         XCTAssertEqual(pill.value as? String, "https://research.example.invalid/workspace-one")
@@ -103,7 +104,8 @@ final class BrowserSiteModesUITests: XCTestCase {
         let item = app.buttons["browser.more.siteMode"]
         XCTAssertTrue(revealBrowserMoreItem(item, in: app), "The … list must show the site mode")
         try wait("The … sheet must offer the other site mode") { self.canTap(item) }
-        XCTAssertEqual(item.label, choice == "desktop" ? "切換為電腦版" : "切換為手機版")
+        // Play browser_to_desktop / browser_to_mobile; 這個網站下次也用… is its hint.
+        XCTAssertEqual(item.label, choice == "desktop" ? "換成電腦版" : "換回手機版")
         item.tap()
         try wait("Choosing a site mode closes the … sheet") { !item.exists }
     }

@@ -54,7 +54,9 @@ enum CheckMemoryDataLocalization {
         // Android memory_clear_q / memory_clear_sure, full-width in Traditional Chinese.
         precondition(traditional.text(.clearQuestion) == "全部清除？" && traditional.text(.clearSure) == "真的要清除嗎？")
         precondition(traditional.text(.pinnedPrefix) == "已置頂 · " && english.text(.pinnedPrefix) == "Pinned · ")
-        precondition(traditional.text(.getSkills) == "獲取技能")
+        // Play woowtech strings_woowtech_wording.xml skills_get.
+        precondition(traditional.text(.getSkills) == "取得技能")
+        precondition(english.text(.routeCountDetailOne, Int64(1)) == "1 route · repeats what worked before, faster")
         precondition(traditional.text(.routeCount, Int64(2)) == "2 條")
         precondition(simplifiedSystem.text(.tabPendingCount, Int64(4)) == "待確認 4")
         precondition(english.text(.tabPendingCount, Int64(4)) == "To review 4")

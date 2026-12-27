@@ -43,7 +43,7 @@ enum MemoryDataKey: String, CaseIterable {
     case continueClear
     case saidSource, sourceDayFormat, kindFact, skillImported, routeCountDetail
     case pinnedPrefix, hideFullText, skillRecent, outcomeVerified, outcomeUnverified, outcomeReturned, outcomeFailed
-    case clearQuestion, clearSure, clearBody, clearFinal, gotIt, skillImportedNotice, routeCountOne
+    case clearQuestion, clearSure, clearBody, clearFinal, gotIt, skillImportedNotice, routeCountOne, routeCountDetailOne
 
     var key: String { "memoryData." + rawValue }
 
@@ -117,7 +117,8 @@ enum MemoryDataKey: String, CaseIterable {
         case .mineSkills: return ("我的技能", "My skills")
         case .importSkill: return ("匯入技能", "Import a skill")
         case .importHint: return ("貼上別人分享的技能全文", "Paste a skill someone shared with you")
-        case .getSkills: return ("獲取技能", "Get skills")
+        // Play woowtech strings_woowtech_wording.xml skills_get.
+        case .getSkills: return ("取得技能", "Get skills")
         case .changedLines: return ("改了這幾行：", "Changed lines:")
         case .acceptTrial: return ("收下試用", "Accept and try")
         case .editDraft: return ("改一改", "Edit")
@@ -181,6 +182,8 @@ enum MemoryDataKey: String, CaseIterable {
         case .gotIt: return ("知道了", "Got it")
         case .skillImportedNotice: return ("已匯入，到「待確認」裡看看再收下。", "Imported. Review it under “To review”.")
         case .routeCountOne: return ("%lld 條", "%lld route")
+        // Play routes_count, quantity one.
+        case .routeCountDetailOne: return ("%lld 條 · 做過的事下次照著做，更快", "%lld route · repeats what worked before, faster")
         }
     }
 }

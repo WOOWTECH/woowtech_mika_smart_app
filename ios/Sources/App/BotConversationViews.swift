@@ -79,9 +79,14 @@ struct BotHistoryRow: Identifiable {
     /// Saved chats whose name or messages match (Android: the title and every text of the conversation).
     var records: [ArchivedConversation] {
         archive.drawerConversations.filter { row in
-            query.isEmpty || row.title.localizedCaseInsensitiveContains(query) ||
-                row.turns.contains { $0.userText.localizedCaseInsensitiveContains(query) || $0.assistantText.localizedCaseInsensitiveContains(query) }
+            Self.matches(query: query, titles: [row.title, savedTitle(row)],
+                         texts: row.turns.flatMap { [$0.userText, $0.assistantText] })
         }
+    }
+    /// Android botUiFilterHistory: blank matches everything; otherwise the name the row shows (Android's
+    /// ConversationSummary.title is the renamed title), the stored title or any text of the chat, ignoring case.
+    static func matches(query: String, titles: [String], texts: [String]) -> Bool {
+        query.isEmpty || (titles + texts).contains { $0.localizedCaseInsensitiveContains(query) }
     }
     func draftText(_ id: String) -> String { id == chat.conversationID ? chat.draft : workspace.presentation(id).draft }
     /// Android: unsaved chats with words typed, a name, or attachments or a quote left waiting (also a custom icon here).
