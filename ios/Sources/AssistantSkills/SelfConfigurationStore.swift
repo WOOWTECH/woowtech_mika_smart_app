@@ -48,13 +48,13 @@ public struct SelfConfigurationOption: Equatable, Sendable {
     private static let taskStepLimitKey = "taskRun.stepLimit.v1"
     private static let taskAutonomousKey = "taskRun.autonomous.v1"
     /// Play SelfConfigImpl KEY_THEME.
-    public static let appearanceSettingKey = "appearance"
+    nonisolated public static let appearanceSettingKey = "appearance"
     /// Play SelfConfigImpl KEY_KEEP_ON.
-    public static let keepScreenOnSettingKey = "keep_screen_on"
+    nonisolated public static let keepScreenOnSettingKey = "keep_screen_on"
     /// Play FeatureFlags.MAX_TASK_STEP_LIMIT.
-    public static let maximumTaskStepLimit = 500
+    nonisolated public static let maximumTaskStepLimit = 500
     /// Play STEP_LIMIT_PRESETS (SettingsSubPages.kt); any other number is typed in.
-    public static let taskStepLimitPresets = [30, 60, 120, 240]
+    nonisolated public static let taskStepLimitPresets: [Int] = [30, 60, 120, 240]
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
