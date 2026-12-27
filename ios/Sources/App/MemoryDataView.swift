@@ -570,7 +570,7 @@ struct MemoryDataView: View {
     /// Android SkillsUi.row recent: the last three results as they were recorded (outcomes.takeLast(3)),
     /// each through outcomeLabel, where anything not verified, unverified or sent back reads 沒辦成.
     static func recentOutcomes(_ outcomes: [SkillResult]) -> [MemoryDataKey] {
-        outcomes.suffix(3).map { outcome in
+        outcomes.suffix(3).map { outcome -> MemoryDataKey in
             switch outcome {
             case .verified: return .outcomeVerified
             case .unverified: return .outcomeUnverified
