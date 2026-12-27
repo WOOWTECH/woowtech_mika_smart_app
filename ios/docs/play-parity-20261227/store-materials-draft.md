@@ -131,8 +131,8 @@ About the app
 | 功能 | 資料去哪 | 照 Apple 定義 | 答案 | 出處 |
 |---|---|---|---|---|
 | woowtechbot 網站要位置（G5） | 只交給所選 woowtechbot 服務的網站：先在 App 裡問、同意後才問系統（使用 App 期間）；CoreLocation 用 kCLLocationAccuracyReduced 取一次（約 5 公里，等同沒開「精確位置」），所以就算給了也是「粗略位置」；一般瀏覽器和網頁工作一律拒絕（F5）。App 不存座標、不寫日誌、不送渥屋 | 收到位置的是該服務的維運者。照 S1，woowtechbot 服務由使用者或其組織架設、不是渥屋；它也不是「你加進 App 的程式碼」，所以不算開發者或第三方合作夥伴收集。跟同一個網站收到的對話、照片、相機麥克風內容一樣（2.1 已照 S1 不申報），位置要跟它們一起判斷，不能只單獨申報位置 | **不申報**。Sources/App/PrivacyInfo.xcprivacy 的 NSPrivacyCollectedDataTypes 不加位置（檔內註解寫了理由） | BotWebGeolocation.swift；WebGeolocationScripts.swift；platform-diff.md G5、F5；Play 政策句 privacy-play.ts:16（e1606772）「大略位置交給所選網站，網站可能傳送或保存它」 |
-| 網路代理（B7） | 模型、模型清單、帳號登入、語音轉文字、MCP、內建瀏覽器和 woowtechbot 網頁的連線，經過使用者自己填的代理；代理位址和帳密只存在這台裝置的鑰匙圈。woowtechbot 原生連線、推播、AI 回覆檢舉不走代理 | 代理由使用者自己指定，渥屋看不到、也不是 App 裡的第三方程式碼 | **不申報** | NetworkProxy.swift；NetProxySettings.swift；platform-diff.md B7；Play privacy-play.ts:25 |
-| 建檔 create_document（CSV、HTML、PDF，D8）、執行過程頁與匯出用量記錄（D10） | 都在裝置上產生、存在 App 裡；只有使用者按「存到檔案」或「分享」才離開 App，去使用者選的位置或 App | 沒有傳給渥屋或合作夥伴；使用者自己分享出去的不算 App 收集 | **不申報** | CreateDocument.swift；ChatFileCreation.swift；RunTimeline.swift；platform-diff.md D8、D10 |
+| 網路代理（B7） | 模型、模型清單、帳號登入、語音轉文字（上架版服務商語音關，實際用不到）、MCP、內建瀏覽器和 woowtechbot 網頁的連線，經過使用者自己填的代理；代理位址和帳密只存在這台裝置的鑰匙圈。woowtechbot 原生連線、推播、AI 回覆檢舉不走代理 | 代理由使用者自己指定，渥屋看不到、也不是 App 裡的第三方程式碼 | **不申報** | NetworkProxy.swift；NetProxySettings.swift；platform-diff.md B7；Play privacy-play.ts:25 |
+| 建檔 create_document（CSV、HTML、PDF，D8）、執行過程頁與匯出用量記錄（D10） | 都在裝置上產生、存在 App 裡；只有使用者按「存到檔案」或「分享」才離開 App，去使用者選的位置或 App。執行記錄不納入 iCloud／電腦備份（4ce5e0a9a），像 API Key 的字串記成 ***（3c346987a） | 沒有傳給渥屋或合作夥伴；使用者自己分享出去的不算 App 收集 | **不申報** | CreateDocument.swift；ChatFileCreation.swift；RunTimeline.swift；platform-diff.md D8、D10 |
 
 **ASC「App 隱私權」照這個順序點（現在這版，推播和分享擴充都還沒開）**：
 1. Data Collection →「Yes, we collect data from this app」。
@@ -176,9 +176,11 @@ About the app
 - 如果 puhsu、evergreen 這類渥屋代管的服務會被 App 使用者連到，就要改走 S2。
 - S2 至少要加申報：電子信箱、使用者 ID、對話／照片／音訊內容，加上粗略位置（G5 12/27 已開，條件見 2.1a），而且都連結身分（frag/60-bot.html:70）。
 
-## 3. 隱私頁要改的段落（只寫草稿，沒改檔）
+## 3. 隱私頁要改的段落
 
-檔案：隱私頁源碼的 `tools/woowtech-relay-worker/src/privacy-ios.ts`（HEAD 4b9e356b＝線上 Worker 4d5a6d56）。這份源碼目前只在本機分支，還沒推上 GitHub（推送要 owner 同意）。
+> 12/27 深夜狀態：3.0 和 3.3 已寫進隱私頁源碼分支 relay/ios-privacy-on-play-20261207（d72d99956：OpenRouter 與功能關閉；de853ca0b：網路代理、建檔 PDF／HTML／CSV、位置、執行記錄；7cdc6b1ce：執行記錄不納入備份），都在本機、未推送、未部署，生效日期沒改。3.1（推播）、3.2（分享擴充）功能還沒開，仍只是草稿。下面 3.3 的中英文草稿是寫頁面前的草稿，**正式文字以 privacy-ios.ts 為準**（兩者不一樣的地方在各條後面註明）。
+
+檔案：隱私頁源碼的 `tools/woowtech-relay-worker/src/privacy-ios.ts`（4b9e356b＝線上 Worker 4d5a6d56；本機分支現在 HEAD 7cdc6b1ce）。這份源碼目前只在本機分支，還沒推上 GitHub（推送要 owner 同意）。
 改之前確認線上最後一次部署仍是 4d5a6d56（frag/55-privacy.html:57）；改完同步更新 test/smoke.mjs 釘住的句子。部署要 owner 同意。
 
 ### 3.0 現在就缺：OpenRouter 帳號登入
@@ -216,10 +218,10 @@ English:
 
 ### 3.3 跟 Play 對齊後要跟著改的
 
-> 12/27 晚：已在隱私頁源碼分支 relay/ios-privacy-on-play-20261207 本機改好（d72d99956），未推送、未部署；要等對齊版上架當天才部署，並用 set-effective-date.py 改生效日期。
+> 12/27 晚：已在隱私頁源碼分支 relay/ios-privacy-on-play-20261207 本機改好（d72d99956；B7、D8、D10、F5、G5 在 de853ca0b，執行記錄備份在 7cdc6b1ce），未推送、未部署；要等對齊版上架當天才部署，並用 set-effective-date.py 改生效日期。
 12/27 owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」之後，privacy-ios.ts（4b9e356b）裡跟被關掉或改掉的功能有關的段落（行號是中文／英文；只讀查到，沒改檔）：
 - 區網 HTTP（C3，上架版已關）：:22／:63 MCP「本機或區域網路上的 HTTP 端點須先勾選『允許本機／區域網路 HTTP』」、:26／:67 「只有這台裝置或區域網路上的位址可以使用 HTTP」和「連到區域網路上其他裝置的 HTTP 連線沒有加密」，改成只有這台裝置（127.0.0.1、localhost）可以用 HTTP；smoke.mjs 釘住的「允許本機／區域網路 HTTP」（約 :87-88、:140-146）一起改。:35／:76「把模型服務、MCP 伺服器設在區域網路上時，App 可能連線到該裝置」仍成立（HTTPS），保留。
-- 助理建立的檔案（D9，上架版只剩 PDF）：:12／:53 和 :41／:82 的「PDF、Word、Excel、PowerPoint 或 ZIP」改成只有 PDF。12/27 第四輪補：D8 之後上架版是 Play 的 create_document，格式是 **PDF、HTML、CSV**。d72d99956 的 :42／:83 只寫「請助理做 PDF 檔」，要改成「PDF、HTML 網頁或 CSV 表格」；資料流不變（模型寫內容、App 在裝置上產檔、只回傳檔名格式大小）。
+- 助理建立的檔案（D9，上架版只剩 PDF）：:12／:53 和 :41／:82 的「PDF、Word、Excel、PowerPoint 或 ZIP」改成只有 PDF。12/27 第四輪補：D8 之後上架版是 Play 的 create_document，格式是 **PDF、HTML、CSV**。d72d99956 的 :42／:83 只寫「請助理做 PDF 檔」，要改成「PDF、HTML 網頁或 CSV 表格」；資料流不變（模型寫內容、App 在裝置上產檔、只回傳檔名格式大小）。**de853ca0b 已改**（「裝置上的資料」和「助理建立的檔案」兩段）。
 - 搜尋引擎（F3，上架版一律 Google）：:15／:56「您為內建瀏覽器選用的搜尋引擎網址」、:27／:68「預設為 Google，可改為 Bing、DuckDuckGo 或您自訂的 HTTPS 搜尋網址」、:31／:72「預設會在您選擇的搜尋引擎搜尋」，改成固定 Google。
 - 一般瀏覽器網頁的相機麥克風（F4，上架版一律拒絕）：:29／:70「網站要直接使用相機或麥克風，只有在您同意後才能使用」改成一般內建瀏覽器不讓網頁使用相機或麥克風；:32／:73 相機段的「或允許網站使用時」（英文 “or allow a website to use it”）改成只講 woowtechbot 網站。woowtechbot 網站的段落（:37／:78）不變。
 - 中文朗讀、本機音訊混音、訊息「產生文件」：隱私頁沒有提到（grep 朗讀、混音、WAV 都 0 次），不用改。
@@ -229,10 +231,14 @@ English:
   > 只有您所選 woowtechbot 服務的網站可以請求位置：App 會先顯示「網站要求使用位置」，您允許後才請求 iOS「使用 App 期間」的位置權限。App 只取一次大略位置（約數公里，和 iOS 未開啟「精確位置」時相同），不使用精確或背景位置；大略位置交給該網站，網站可能傳送或保存它。App 不另建座標資料庫或座標日誌；網站位置的決定只保留在目前頁面的記憶體，不寫入永久授權；換頁、離開畫面或切到背景時，進行中的位置請求會取消。一般內建瀏覽器和助理的網頁工作一律不提供位置。
   English draft:
   > Only the website of the woowtechbot service you selected can request location: the app first asks "Website location request", and only if you allow it requests iOS While Using the App location permission. The app reads your approximate location once (a few kilometres, the same as with Precise Location off in iOS) and never uses precise or background location. The approximate location is made available to that website, which may transmit or retain it. The app keeps no coordinate database or log; the site decision stays in the current page's memory, not in a permanent permission store, and a pending request is cancelled when you navigate, leave the screen or put the app in the background. The in-app browser and the assistant's web tasks never get your location.
+  **de853ca0b 已寫**（「woowtechbot 網站的位置」段，和一般網頁一律拒絕那句）。和草稿不同：正式文字照程式寫明只有選中、顯示在畫面上的服務自己的 HTTPS 網址、目前頁面才會問；其他網站的框架和未選中的服務一律拒絕、不問；沒寫「約數公里」。
 - 網路代理（B7，12/27 本機已加）：隱私頁 d72d99956 沒提到（grep「代理」「proxy」0 次）。照 privacy-play.ts:25 在「其他由您啟動的傳送」加一句。iOS 的套用範圍：模型、模型清單、帳號登入、語音轉文字、MCP、內建瀏覽器和 woowtechbot 網頁；woowtechbot 原生連線、推播和 AI 回覆檢舉不走代理（platform-diff.md B7）。中文草稿：
   > 若您在「設定 › 進階與其他 › 網路代理」填寫代理位址，模型服務、模型清單、帳號登入、語音轉文字、MCP 伺服器、內建瀏覽器與 woowtechbot 網站的連線會經過您指定的代理伺服器；這台裝置和區域網路上的位址照舊直連。代理位址（含您填的帳號密碼）加密保存在這台裝置的鑰匙圈，不會傳給渥屋科技。AI 回覆檢舉和 woowtechbot 通知不經過代理。
   English draft:
   > If you enter a proxy under Settings › Advanced & other › Network proxy, connections to model services, model lists, account sign-in, speech-to-text, MCP servers, the in-app browser and woowtechbot websites go through the proxy you chose; addresses on this device and your local network stay direct. The proxy address, including any user name and password you enter, is stored encrypted in this device's Keychain and is not sent to WOOWTECH. AI response reports and woowtechbot notifications do not use the proxy.
+  **de853ca0b 已寫**（「其他由您啟動的傳送」後的「網路代理」段，鑰匙圈、重裝殘留、刪除資料三段也補了）。和草稿不同：①沒寫語音轉文字，因為上架版服務商語音（WoowFeatureProviderSpeech）是關的，打開時要補；②照程式寫明例外：https:// 代理不用、帶帳密的 SOCKS 不用於網頁、登入畫面不走、woowtechbot 原生連線（通知、預覽）和 AI 回覆檢舉不走；網頁連線只有 localhost 和 .local／.lan／.home.arpa／.internal 直連，用 IP 開的區網網站也走代理；③鑰匙圈寫「僅限此裝置」，沒寫「加密保存」。
+- 執行記錄（D10）：de853ca0b 新增「執行記錄」一段（存什麼、只在本機、最新 30 筆、刪對話一起刪、分支還在用就保留、「全部清除」不清），另寫「匯出用量記錄」的 JSONL 只有時間、結局、模型、呼叫次數和 Token。App 端 4ce5e0a9a 把執行記錄資料夾設成不納入 iCloud／電腦備份（Play 整個 App allowBackup="false"），7cdc6b1ce 把頁面改成「不納入備份」；3c346987a 照 Play 的 Redactor 把像 API Key 的字串記成 ***（頁面寫的「您這次的要求（最多 2,000 字）」仍成立，沒另外寫）。Play 的隱私頁沒寫執行記錄。
+- 自主模式（B4a）：Play 的隱私頁沒寫，照做不加；網頁任務段「花錢的步驟每次都要你同意、付款由你自己完成」在自主模式下照樣成立。
 - 「連接電腦（遠端閘道）」是 Play 才有（privacy-play.ts:24）。iOS 沒做就不寫，記進平台差異表。
 - xAI：iOS 上架版不開（App Review 5.2.2，ModelAccountViews.swift:85-95；smoke.mjs:148 禁止出現），維持。
 - 生效日期：部署當天用 set-effective-date.py 改（frag/55-privacy.html:16）。
