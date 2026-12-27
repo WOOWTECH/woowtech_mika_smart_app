@@ -42,7 +42,7 @@
 
 - 推送這個分支到 GitHub、觸發 GitHub workflow（模擬器測試、完整回歸都要靠 runner）。
 - （已定）3 件和舊決定衝突的事、G11 提示列、5 個 iOS 獨有功能：owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」，做法見上面第 5 點。
-- 送審前要改、這次還沒改：上架版相機和麥克風的權限說明仍寫「或允許網站使用」（platform-diff.md F4）；隱私頁要跟著改的段落（store-materials-draft.md 3.3）。
+- 12/27 晚已改（本機、未建置）：上架版相機和麥克風的權限說明改成只講 woowtechbot 服務網站（platform-diff.md F4，1ce3ef264）；隱私頁源碼在 relay/ios-privacy-on-play-20261207 補了 OpenRouter 段並對齊關掉的功能（d72d99956，未部署，要等對齊版上架才部署；Bot 版共用同一連結，部署前要決定）。
 - PR 的 concurrency 要不要改成「新推送取消舊 run」、PR 的完整回歸範圍要不要縮小。
 - APNs 金鑰、Firebase iOS App、Apple 開發者後台的 App Group／App ID／描述檔、GitHub 的 IOS_* secret、ios-release.yml 合進 main。
 - 隱私頁源碼推上 GitHub、之後改版部署。

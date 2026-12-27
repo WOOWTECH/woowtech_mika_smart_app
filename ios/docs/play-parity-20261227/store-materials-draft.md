@@ -145,6 +145,8 @@ About the app
 改之前確認線上最後一次部署仍是 4d5a6d56（frag/55-privacy.html:57）；改完同步更新 test/smoke.mjs 釘住的句子。部署要 owner 同意。
 
 ### 3.0 現在就缺：OpenRouter 帳號登入
+
+> 12/27 晚：已在隱私頁源碼分支 relay/ios-privacy-on-play-20261207 本機改好（d72d99956），未推送、未部署；要等對齊版上架當天才部署，並用 set-effective-date.py 改生效日期。
 iOS 上架版從 f14d1780（11/30）起有 OpenRouter 帳號登入（ios/Sources/App/ModelAccountViews.swift:89-95），但 privacy-ios.ts 一次都沒提到 OpenRouter（grep 0 次）。寫法參考 privacy-play.ts:23：回呼只在 127.0.0.1、換到的 Key 加密存在裝置上、在 OpenRouter 的 Keys 頁停用。
 
 ### 3.1 推播：改 :34（中）、:75（英）的「通知」段，和 :42、:83 的 Firebase 那句
@@ -176,6 +178,8 @@ English:
 「裝置上的資料」:12／:53 也補一項：分享進來、還沒送出的暫存。
 
 ### 3.3 跟 Play 對齊後要跟著改的
+
+> 12/27 晚：已在隱私頁源碼分支 relay/ios-privacy-on-play-20261207 本機改好（d72d99956），未推送、未部署；要等對齊版上架當天才部署，並用 set-effective-date.py 改生效日期。
 12/27 owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」之後，privacy-ios.ts（4b9e356b）裡跟被關掉或改掉的功能有關的段落（行號是中文／英文；只讀查到，沒改檔）：
 - 區網 HTTP（C3，上架版已關）：:22／:63 MCP「本機或區域網路上的 HTTP 端點須先勾選『允許本機／區域網路 HTTP』」、:26／:67 「只有這台裝置或區域網路上的位址可以使用 HTTP」和「連到區域網路上其他裝置的 HTTP 連線沒有加密」，改成只有這台裝置（127.0.0.1、localhost）可以用 HTTP；smoke.mjs 釘住的「允許本機／區域網路 HTTP」（約 :87-88、:140-146）一起改。:35／:76「把模型服務、MCP 伺服器設在區域網路上時，App 可能連線到該裝置」仍成立（HTTPS），保留。
 - 助理建立的檔案（D9，上架版只剩 PDF）：:12／:53 和 :41／:82 的「PDF、Word、Excel、PowerPoint 或 ZIP」改成只有 PDF。
