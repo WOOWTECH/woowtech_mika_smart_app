@@ -53,6 +53,7 @@ fun McpServersScreen(store: McpServerStore, onBack: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val listContext = LocalContext.current
 
     PageScaffold(stringResource(R.string.mcp_servers_title), onBack) {
         if (servers.isEmpty()) {
@@ -68,7 +69,7 @@ fun McpServersScreen(store: McpServerStore, onBack: () -> Unit) {
                         MikaIcons.Link, server.name,
                         subtitle = (state?.let {
                             if (it.ok) stringResource(R.string.mcp_servers_status_ok, it.tools.size)
-                            else stringResource(R.string.mcp_servers_status_fail, it.message.orEmpty())
+                            else stringResource(R.string.mcp_servers_status_fail, mcpValidationMessage(it.message, listContext::getString).orEmpty())
                         } ?: address),
                         detail = state?.let { address },
                         // The full command remains available in the editor, not every list row.
@@ -157,15 +158,13 @@ private fun McpServerDialog(
         allowedTools = allowlist.split(',').map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() },
     )
 
-    fun save(): McpServerConfig? {
+    fun persist(): McpServerConfig? {
         val cfg = config()
         val result = if (savedId == null) {
             store.add(cfg, token.ifBlank { null }).onSuccess { savedId = it.id }
         } else {
-            store.update(cfg).also {
-                if (it.isSuccess && token.isNotBlank()) store.setToken(cfg.id, token)
-                if (it.isSuccess && !oauth && initial?.auth == "oauth") store.clearOAuth(cfg.id)
-            }
+            // 先确认凭据读得到再改配置(读不到抛 IOException,由 save() 接住),见 McpServerStore.update(config, token, clearOAuth)
+            store.update(cfg, token.ifBlank { null }, clearOAuth = !oauth && initial?.auth == "oauth")
         }
         result.exceptionOrNull()?.let {
             feedback.publish(feedback.revision, mcpValidationMessage(it.message, context::getString))
@@ -173,6 +172,14 @@ private fun McpServerDialog(
         }
         feedback.publish(feedback.revision, null)
         return cfg
+    }
+
+    // upstream 838736b2a: 凭据读不到时 store 抛 IOException、不改任何东西;这里只说「没能储存」,不展示异常原文
+    fun save(): McpServerConfig? = try {
+        persist()
+    } catch (_: java.io.IOException) {
+        feedback.publish(feedback.revision, context.getString(R.string.device_access_save_failed))
+        null
     }
 
     MikaDialog(
@@ -218,7 +225,7 @@ private fun McpServerDialog(
                                 onFailure = {
                                     feedback.publish(revision, context.getString(
                                         R.string.mcp_servers_sign_in_failed,
-                                        it.message ?: it.javaClass.simpleName,
+                                        mcpValidationMessage(it.message, context::getString) ?: it.javaClass.simpleName,
                                     ))
                                 },
                             )
@@ -230,7 +237,14 @@ private fun McpServerDialog(
                 feedback.message?.let { Text(it, Modifier.padding(top = 6.dp)) }
                 if (testing) Text(stringResource(R.string.mcp_servers_testing), Modifier.padding(top = 6.dp))
                 if (signingIn) Text(stringResource(R.string.mcp_servers_signing_in), Modifier.padding(top = 6.dp))
-                if (initial != null) TextButton({ store.remove(initial.id); onChanged() }) { Text(stringResource(R.string.mcp_servers_delete)) }
+                if (initial != null) TextButton({
+                    try {
+                        store.remove(initial.id)
+                        onChanged()
+                    } catch (_: java.io.IOException) {
+                        feedback.publish(feedback.revision, context.getString(R.string.device_access_save_failed))
+                    }
+                }) { Text(stringResource(R.string.mcp_servers_delete)) }
             }
         },
         confirmButton = {
@@ -248,7 +262,7 @@ private fun McpServerDialog(
                     testing = false
                     result.fold(
                         onSuccess = { feedback.publish(revision, "OK: ${it.serverName ?: ""} · ${it.tools.size}") },
-                        onFailure = { feedback.publish(revision, it.message ?: it.javaClass.simpleName) },
+                        onFailure = { feedback.publish(revision, mcpValidationMessage(it.message, context::getString) ?: it.javaClass.simpleName) },
                     )
                 }
             }) { Text(stringResource(R.string.mcp_servers_save_test)) }

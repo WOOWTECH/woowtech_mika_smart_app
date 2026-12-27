@@ -235,3 +235,24 @@ woowtech flavor 宣告 `ACCESS_COARSE_LOCATION`，網站提出要求時另經站
 ## 網站麥克風相容性候選（2026-12-02）
 
 網站模式的 woowtech flavor 宣告 Android 一般權限 MODIFY_AUDIO_SETTINGS，供 WebView 音訊擷取使用；網站詢問與系統 RECORD_AUDIO 執行期授權仍需使用者同意，上游 shared manifest 不新增。API 35／36 合成頁測試取得 live 音訊軌；模擬器音源限制使音訊訊號及實機品質仍待驗證。
+
+## 上游修正挑回：第一批（2026-12-27，未編譯、未驗收）
+
+分支 `claude/upstream-fixes-batch1-1227`（從直裝 .38＝`7beac37b` 開，本機、未推送）。每一列是一個上游 commit，commit 訊息有 `cherry picked from commit …`。說明檔在發佈機的 `push-20261227/upstream-batch1-1227.md`。
+
+| 上游 commit | 修什麼 | 和 fork 改過的地方怎麼接 |
+|---|---|---|
+| `fa7375bcb`（0.1.45） | API Key 含換行、中文、emoji 時，建請求就拋例外（設定頁閃退），`x-api-key`／`x-goog-api-key` 的例外訊息還會帶出 Key 原文：新增 `ApiKeyText`、`headerOrReject`、`ModelError.IllegalHeader`、`ListFailure.IllegalKey`，輸入框加清空鍵 | `ModelErrorCopy` 補 `IllegalHeader`／`IllegalKey` 兩個分支（介面語言）；`ModelSetupViewModel` 列模型失敗仍走 `ModelErrorCopy.listFailure`（上游的 `listMessage` 拿掉）；`Rows.InputRow` 的設定面板樣式、`stacked` 樣式也放清空鍵；上游的 `Failover`、`ProviderAllowance`、`values-fa` 我們沒有，略過 |
+| `819c35947`（0.1.41） | `open_link` 補擋 `data:`、`about:`、`blob:` | 沒衝突（`LinkPolicy.kt` fork 沒改） |
+| `7d145053b`（0.1.41） | 下載的內網攔截被短寫 IPv4（`127.1`、整數、八進位）繞過 | 沒衝突（`DownloadAddressPolicy.kt` fork 沒改） |
+| `d5eaaaf5b`（0.1.55） | 敏感資訊關卡漏掉帶符號的密碼（`P@ssw0rd`）和引號包住的密碼，會被寫進記憶 | 上游把檔案搬到 `learn/memory/`，我們還在 `memory/`；`GAP`、`OWNER` 留 fork 的繁體字，新規則照上游加（用 `KEYWORDS` 組，繁體關鍵詞自動生效）；`MemoryToolsTest` 的新案例手動搬；另加繁體測試 |
+| `838736b2a`（0.1.69） | MCP 金鑰檔一時讀不到（解密失敗）就當成空表，下一次存檔把所有已存的 MCP 金鑰洗掉 | 手動移植，只移讀檔那段：`McpServerStore.loadSecrets` 讀不到就丟 `IOException`、`remove` 先讀再改；fork 的 `McpServersScreen` 編輯框儲存、刪除接住錯誤顯示「沒能儲存」；上游的 `savedTokenIds`、欄位祕密、`McpServerManageScreen` 我們沒有，沒搬；測試照 fork 的介面改寫 |
+| `845c5fb7b`（0.1.59） | 被停用的 App 裝在分身／工作資料裡時，清單裡的副本沒標 `blocked` | 主程式沒衝突；測試的 `AppAccessPolicy`／`AppAccessState` 在我們這裡是 `core.access`（上游後來搬到 `core.device.access`），改了兩行 import |
+| `2b652a938`（0.1.41） | OAuth 網址只寫密碼、沒寫帳號的 userinfo 沒被擋 | 沒衝突（`DeviceCode.kt` fork 沒改） |
+| `b05c0c89b`（0.1.42） | 鎖屏判定：HyperOS 解鎖後 `isKeyguardLocked` 還是 true，任務一直停在「等你解鎖」→ 改看 `isDeviceLocked` | 沒衝突（三個檔 fork 都沒改）；同一組的 `8c07c5540`（系統漏發廣播時輪詢，12 個檔）這批沒挑 |
+
+審查後的補強（2026-12-27，未編譯、未驗收）：
+- `ModelSetupViewModelTest` 從上游帶來的新案例用的 `deepseekUrl` 我們沒有定義，改成 fork 表單預設的 `openRouterUrl`。
+- MCP 金鑰檔讀不到時，「測試」、OAuth 登入、列表狀態改顯示語系字串 `mcp_servers_credentials_unreadable`（原本是英文原句 `McpServerStore.CREDENTIALS_UNREADABLE`）。
+- 編輯已存在的 MCP server 改 Key 或清 OAuth 時，走 `McpServerStore.update(config, token, clearOAuth)`：先讀金鑰檔，讀不到就丟錯、設定也不改。
+- `b05c0c89b` 之後，只有滑動解鎖（沒設密碼）的手機亮屏時不再算鎖著；fork 的任務流程沒有自動滑開鎖屏的步驟，要真機確認會不會誤點鎖屏畫面，會的話再在任務開始前呼叫 `dismissDeviceKeyguard`。

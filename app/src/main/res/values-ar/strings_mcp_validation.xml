@@ -10,4 +10,5 @@
     <string name="mcp_validation_http_opt_in">فعّل وصول HTTP المحلي أو الخاص قبل استخدام هذا العنوان.</string>
     <string name="mcp_validation_http_local_only">يُسمح بـ HTTP للمضيفين المحليين أو الخاصين فقط.</string>
     <string name="mcp_validation_https_required">استخدم HTTPS، أو HTTP لخادم محلي.</string>
+    <string name="mcp_servers_credentials_unreadable">تعذّرت قراءة مفاتيح MCP المحفوظة. أعد المحاولة بعد قليل.</string>
 </resources>

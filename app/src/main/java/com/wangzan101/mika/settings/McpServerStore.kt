@@ -34,8 +34,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.Closeable
+import java.io.IOException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.File
@@ -109,6 +109,8 @@ class McpServerStore(
 
     @Synchronized fun add(config: McpServerConfig, token: String? = null): Result<McpServerConfig> {
         validate(config)?.let { return Result.failure(IllegalArgumentException(it)) }
+        // 带 Key 新增时先确认凭据读得到:读不到就抛 IOException,连配置也不存,免得留下一个没有 Key 的 server、使用者重试又多一个
+        if (!token.isNullOrBlank()) loadSecrets()
         val next = _servers.value + config
         saveConfigs(next)
         _servers.value = next
@@ -124,14 +126,31 @@ class McpServerStore(
         return Result.success(config)
     }
 
+    /**
+     * 编辑已存在的 server,连同 Key 一起改(WOOWTECH fork,接着 upstream 838736b2a 的移植)。
+     * 要存新 Key 或清掉 OAuth 时先确认凭据读得到:读不到就抛 [IOException],配置也不改,
+     * 免得设定已经改了、Key 却没存,画面又说「没能储存」让人以为什么都没变。
+     */
+    @Synchronized fun update(config: McpServerConfig, token: String?, clearOAuth: Boolean): Result<McpServerConfig> {
+        validate(config)?.let { return Result.failure(IllegalArgumentException(it)) }
+        if (!token.isNullOrBlank() || clearOAuth) loadSecrets()
+        return update(config).also {
+            if (it.isSuccess && !token.isNullOrBlank()) setToken(config.id, token)
+            if (it.isSuccess && clearOAuth) clearOAuth(config.id)
+        }
+    }
+
+    /**
+     * 删掉一个 server。upstream 838736b2a:先读凭据,读不到就抛 [IOException]、什么都不改
+     * (配置也不删),免得留下孤儿凭据或把别的 server 的凭据洗掉。
+     */
     @Synchronized fun remove(id: String) {
+        val secrets = loadSecrets()
         val next = _servers.value.filterNot { it.id == id }
         saveConfigs(next)
         _servers.value = next
-        val secrets = loadSecrets().toMutableMap()
-        val hadToken = secrets.remove(id) != null
-        val hadOAuth = secrets.remove("oauth:$id") != null
-        if (hadToken || hadOAuth) saveSecrets(secrets)
+        val kept = secrets.filterKeys { it != id && it != "oauth:$id" }
+        if (kept.size != secrets.size) saveSecrets(kept)
     }
 
     @Synchronized fun setEnabled(id: String, enabled: Boolean) {
@@ -426,14 +445,24 @@ class McpServerStore(
 
     private fun saveConfigs(configs: List<McpServerConfig>) = atomicWrite(file) { json.encodeToString(configs) }
 
-    private fun loadSecrets(): Map<String, String> = runCatching {
-        if (!secretsFile.isFile) emptyMap()
-        else {
-            val text = String(cipher.decrypt(secretsFile.readBytes()), Charsets.UTF_8)
-            val obj = Json.parseToJsonElement(text).jsonObject
-            obj.entries.associate { (k, v) -> k to v.jsonPrimitive.content }
+    /**
+     * upstream 838736b2a:只有确认文件不存在才从空表开始。解密或解析失败(例如 Keystore 一时取不到)时抛 [IOException]:
+     * 原本当成空表,下一次 [setToken]、[setOAuthTokens] 存档就把所有已存的 MCP 金鑰洗掉。读取失败必须中止本次修改,下次操作重新读取。
+     */
+    private fun loadSecrets(): Map<String, String> = try {
+        if (Files.notExists(secretsFile.toPath())) emptyMap() else readSecrets()
+    } catch (_: Exception) {
+        // 解析异常可能带有原始内容,不能把异常消息展示给用户。
+        throw IOException(CREDENTIALS_UNREADABLE)
+    }
+
+    private fun readSecrets(): Map<String, String> {
+        val text = cipher.decrypt(secretsFile.readBytes()).decodeToString(throwOnInvalidSequence = true)
+        return Json.parseToJsonElement(text).jsonObject.mapValues { (_, value) ->
+            require(value is JsonPrimitive && value.isString)
+            value.content
         }
-    }.getOrDefault(emptyMap())
+    }
 
     private fun saveSecrets(secrets: Map<String, String>) {
         val text = JsonObject(secrets.mapValues { JsonPrimitive(it.value) }).toString()
@@ -457,6 +486,11 @@ class McpServerStore(
             Regex("^172\\.(1[6-9]|2[0-9]|3[01])\\.").containsMatchIn(host)
 
     companion object {
+        /**
+         * 凭据读不到时 [IOException] 的固定消息(upstream 838736b2a)。界面认这句换成语系字串
+         * (见 [com.wangzan101.mika.ui.mcpValidationMessage]),不把英文原文给繁中使用者看。WOOWTECH fork。
+         */
+        const val CREDENTIALS_UNREADABLE = "Could not read MCP credentials. Please retry."
         /** 设置页测试 stdio server 时用的沙箱工作区;任务里用对话 ID。 */
         const val SETTINGS_WORKSPACE = "mcp-settings"
         /**

@@ -4,6 +4,12 @@ import com.wangzan101.mika.core.net.ProxyFailure
 
 sealed class ModelError(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class Auth : ModelError("API Key 无效或没有权限")
+    /**
+     * 请求头的值含有 OkHttp 拒绝的字符(换行、其它控制字符、非 ASCII)。在调用 `header()` 之前抛出,
+     * 避免构造 Request 时 [IllegalArgumentException] 把进程打掉。消息里不带头的原文,免得把 Key 打进日志。
+     * [header] 只是头的名字。
+     */
+    class IllegalHeader(val header: String) : ModelError("请求头含有无法使用的字符")
     class QuotaExceeded : ModelError("额度已用完")
     class RateLimited(val retryAfterMs: Long?) : ModelError("请求太频繁,请稍后再试")
     class ContextTooLong : ModelError("对话内容超出模型上下文长度")

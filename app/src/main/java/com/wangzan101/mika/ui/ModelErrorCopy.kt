@@ -17,6 +17,8 @@ import com.wangzan101.mika.i18n.tr
 object ModelErrorCopy {
     fun reason(e: ModelError): String = when (e) {
         is ModelError.Auth -> tr(R.string.model_error_auth)
+        // upstream fa7375bcb: Key 里有放不进请求头的字符;不带 Key 原文
+        is ModelError.IllegalHeader -> tr(R.string.model_key_illegal_chars)
         is ModelError.QuotaExceeded -> tr(R.string.model_error_quota)
         is ModelError.RateLimited -> tr(R.string.model_error_rate_limited)
         is ModelError.ContextTooLong -> tr(R.string.model_error_context)
@@ -74,6 +76,7 @@ object ModelErrorCopy {
         val reason = when (r.reason) {
             ListFailure.BadUrl -> tr(R.string.model_url_scheme)
             ListFailure.Auth -> tr(R.string.model_error_auth)
+            ListFailure.IllegalKey -> tr(R.string.model_key_illegal_chars)
             ListFailure.Quota -> tr(R.string.model_error_quota)
             ListFailure.RateLimited -> tr(R.string.model_error_rate_limited)
             ListFailure.Network -> tr(R.string.list_error_network)

@@ -48,6 +48,23 @@ class McpEditorFeedbackTest {
             mcpValidationMessage("URL must be https (or http for a local server)") { it.toString() })
     }
 
+    /** WOOWTECH fork: 凭据一时读不到时,测试、登录、列表状态拿到的是固定英文句;界面换成语系字串,不露英文原文。 */
+    @Test fun unreadableCredentialsMessageIsLocalized() {
+        var fail = false
+        val cipher = object : KeyCipher {
+            override fun encrypt(plain: ByteArray) = plain
+            override fun decrypt(data: ByteArray): ByteArray { if (fail) throw java.io.IOException("raw secret text"); return data }
+        }
+        val store = McpServerStore(tmp.root, cipher, OkHttpClient())
+        val id = store.add("Echo", "https://example.com/mcp", "sk").getOrThrow().id
+        fail = true
+        val error = runCatching { store.token(id) }.exceptionOrNull()
+        assertTrue(error is java.io.IOException)
+        assertEquals(McpServerStore.CREDENTIALS_UNREADABLE, error?.message)
+        assertEquals(R.string.mcp_servers_credentials_unreadable.toString(),
+            mcpValidationMessage(error?.message) { it.toString() })
+    }
+
     @Test fun unknownBackendDiagnosticsAreNotRewritten() {
         val diagnostic = "upstream: invalid URL (request 42)"
         assertEquals(diagnostic, mcpValidationMessage(diagnostic) { error("not a store validation") })

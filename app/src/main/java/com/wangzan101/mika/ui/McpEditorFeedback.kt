@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.wangzan101.mika.R
+import com.wangzan101.mika.settings.McpServerStore
 
 /** Exact store validation messages only; backend diagnostics must remain intact. */
 internal fun mcpValidationMessage(message: String?, text: (Int) -> String): String? = when (message) {
@@ -17,6 +18,8 @@ internal fun mcpValidationMessage(message: String?, text: (Int) -> String): Stri
     "HTTP is only allowed for local/private servers after enabling it" -> text(R.string.mcp_validation_http_opt_in)
     "HTTP is only allowed for local/private hosts" -> text(R.string.mcp_validation_http_local_only)
     "URL must be https (or http for a local server)" -> text(R.string.mcp_validation_https_required)
+    // WOOWTECH fork: 凭据一时读不到(upstream 838736b2a 的 IOException),测试、登录、列表状态都显示翻译过的句子
+    McpServerStore.CREDENTIALS_UNREADABLE -> text(R.string.mcp_servers_credentials_unreadable)
     else -> message
 }
 

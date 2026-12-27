@@ -10,4 +10,5 @@
     <string name="mcp_validation_http_opt_in">Aktifkan akses HTTP lokal/pribadi sebelum memakai alamat ini.</string>
     <string name="mcp_validation_http_local_only">HTTP hanya diizinkan untuk host lokal atau pribadi.</string>
     <string name="mcp_validation_https_required">Gunakan HTTPS, atau HTTP untuk server lokal.</string>
+    <string name="mcp_servers_credentials_unreadable">Tidak dapat membaca kunci MCP yang tersimpan. Coba lagi sebentar lagi.</string>
 </resources>
