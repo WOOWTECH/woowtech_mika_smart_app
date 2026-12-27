@@ -1406,6 +1406,10 @@
 "bot.savedServices.note" = "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。";
 "bot.savedServices.empty" = "尚無已保存的服務";
 "bot.savedServices.error" = "無法儲存變更，請稍後再試。";
+"bot.web.browserOptionHelp" = "若網站需要其他登入服務，可在瀏覽器開啟服務網站重新開始登入。";
+"bot.web.openServiceInBrowser" = "在瀏覽器開啟服務網站";
+"bot.web.loginPrompt" = "若網站要求登入或配對，請在網站完成後使用工作區。";
+"bot.web.externalSessionNotice" = "瀏覽器與此 App 的網站使用不同的登入狀態。在瀏覽器登入不會自動登入此處。";
 "chat.audioMix.entry" = "本機音訊混音";
 "chat.audioMix.result" = "本機混音結果";
 "chat.audioMix.privacy" = "此音檔不會傳給模型；分享由你自行操作。離開對話後，暫存結果會清除。";

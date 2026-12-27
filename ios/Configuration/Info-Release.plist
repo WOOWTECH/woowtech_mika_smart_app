@@ -66,6 +66,8 @@
 	<false/>
 	<key>WoowFeatureSearchEngineChoice</key>
 	<false/>
+	<key>WoowFeatureServiceBrowserOption</key>
+	<true/>
 	<key>WoowFirebaseAppID</key>
 	<string>$(WOOW_FIREBASE_APP_ID)</string>
 </dict>

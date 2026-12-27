@@ -66,6 +66,8 @@
 	<true/>
 	<key>WoowFeatureSearchEngineChoice</key>
 	<true/>
+	<key>WoowFeatureServiceBrowserOption</key>
+	<false/>
 	<key>WoowFirebaseAppID</key>
 	<string>$(WOOW_FIREBASE_APP_ID)</string>
 	<key>WoowtechBotEnabled</key>

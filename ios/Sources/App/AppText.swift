@@ -1428,6 +1428,10 @@ enum AppText: Equatable {
     case botSavedServicesNote
     case botSavedServicesEmpty
     case botSavedServicesError
+    case botWebBrowserOptionHelp
+    case botWebOpenServiceInBrowser
+    case botWebLoginPrompt
+    case botWebExternalSessionNotice
     case chatAudioMixEntry
     case chatAudioMixResult
     case chatAudioMixPrivacy
@@ -2880,6 +2884,10 @@ enum AppText: Equatable {
         case .botSavedServicesNote: return "bot.savedServices.note"
         case .botSavedServicesEmpty: return "bot.savedServices.empty"
         case .botSavedServicesError: return "bot.savedServices.error"
+        case .botWebBrowserOptionHelp: return "bot.web.browserOptionHelp"
+        case .botWebOpenServiceInBrowser: return "bot.web.openServiceInBrowser"
+        case .botWebLoginPrompt: return "bot.web.loginPrompt"
+        case .botWebExternalSessionNotice: return "bot.web.externalSessionNotice"
         case .chatAudioMixEntry: return "chat.audioMix.entry"
         case .chatAudioMixResult: return "chat.audioMix.result"
         case .chatAudioMixPrivacy: return "chat.audioMix.privacy"
@@ -4510,6 +4518,10 @@ enum AppText: Equatable {
         case .botSavedServicesNote: return "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。"
         case .botSavedServicesEmpty: return "尚無已保存的服務"
         case .botSavedServicesError: return "無法儲存變更，請稍後再試。"
+        case .botWebBrowserOptionHelp: return "若網站需要其他登入服務，可在瀏覽器開啟服務網站重新開始登入。"
+        case .botWebOpenServiceInBrowser: return "在瀏覽器開啟服務網站"
+        case .botWebLoginPrompt: return "若網站要求登入或配對，請在網站完成後使用工作區。"
+        case .botWebExternalSessionNotice: return "瀏覽器與此 App 的網站使用不同的登入狀態。在瀏覽器登入不會自動登入此處。"
         case .chatAudioMixEntry: return "本機音訊混音"
         case .chatAudioMixResult: return "本機混音結果"
         case .chatAudioMixPrivacy: return "此音檔不會傳給模型；分享由你自行操作。離開對話後，暫存結果會清除。"

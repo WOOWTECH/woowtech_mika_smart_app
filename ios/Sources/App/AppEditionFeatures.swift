@@ -13,6 +13,9 @@ enum AppEditionFeatures {
     /// Whether the general browser denies page media. Bot service pages independently enforce Q2. On in the App Store
     /// app too since owner 12/27 (F4): like Play's browser tab, a page never gets the camera or the microphone.
     static let denyPageMedia = flag("WoowFeatureDenyPageMedia")
+    /// 「在瀏覽器開啟服務網站」 and the sign-in note on a woowtechbot service (G10). Play shows them only in its App Store
+    /// edition (BotServiceActivity.kt:290-297, PLAY_EDITION), so the App Store app has them and the Bot app does not.
+    static let serviceBrowserOption = flag("WoowFeatureServiceBrowserOption")
 
     // iOS-only features Play 0.1.37-play.10 does not have; off in the App Store app so that it matches Play (owner
     // 12/27, docs/play-parity-20261227/platform-diff.md section 10). The Bot app keeps them.

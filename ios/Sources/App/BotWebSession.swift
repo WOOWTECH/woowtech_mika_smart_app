@@ -41,6 +41,9 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// Android's status line for a main-frame navigation the service may not make (q2, E6): another site opened by a
     /// script, a scheme such as mailto:, a link too long or one the system could not open.
     @Published var linkBlocked = false
+    /// Play's webLoginPrompt (BotServiceActivity.kt:249): the shown page was a sign-in form when the transition last asked.
+    /// Cleared on the next committed page, as Play clears it when a page starts.
+    @Published private(set) var webLoginPrompt = false
     /// Downloads of files the page made itself (blob:, data:): when one fails, the person is asked to tap download again.
     private(set) var pageMadeDownloads = Set<UUID>()
     @Published var dialog: BotWebDialog?
@@ -223,6 +226,7 @@ enum BotTransitionText { case list, chat, reload, resume }
             // A reload or another opening began meanwhile: its own poll decides from now on.
             guard transitionID == id else { return }
             if let shown { last = shown }
+            noteTransitionShown(shown)
             if shown != "app" { emptySince = nil }
             switch shown {
             case "form": cover = nil
@@ -236,6 +240,38 @@ enum BotTransitionText { case list, chat, reload, resume }
                 if !landOnList { cover = nil }
                 else { openSeen += 1; if openSeen >= 2, settleFrom == nil { cover = nil; settleFrom = now } }
             default: break
+            }
+        }
+    }
+
+    /// Play sets its sign-in prompt only in the App Store edition and only when the page answered (BotServiceActivity.kt:249).
+    func noteTransitionShown(_ shown: String?) {
+        guard AppEditionFeatures.serviceBrowserOption, let shown else { return }
+        webLoginPrompt = shown == "form"
+    }
+
+    /// Play's 「在瀏覽器開啟服務網站」 (BotServiceActivity.kt:290-297): offered on a sign-in page, or after a link the
+    /// service may not open (「此連結不屬於設定的服務，或格式無效。」), when the service's own address may go to the browser.
+    var browserOptionURL: URL? {
+        guard AppEditionFeatures.serviceBrowserOption, webLoginPrompt || linkBlocked else { return nil }
+        return Self.browserOptionURL(service.origin)
+    }
+
+    /// Play's safeExternal: an https address with a host, no user or password, at most 2,048 characters (BotOrigin.MAX_URL).
+    nonisolated static func browserOptionURL(_ address: String) -> URL? {
+        guard address.utf16.count <= 2_048, let url = URL(string: address), url.scheme == "https",
+              url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
+    /// The service's own address in the system browser after the person agreed (Play: ACTION_VIEW, CATEGORY_BROWSABLE). The
+    /// browser keeps its own sign-in; nothing here is shared with it. A browser that would not open leaves the blocked-link row.
+    func openServiceInBrowser(_ url: URL, open: (URL, @escaping (Bool) -> Void) -> Void) {
+        guard valid, Self.browserOptionURL(service.origin) == url else { return }
+        open(url) { [weak self] opened in
+            Task { @MainActor [weak self] in
+                guard let self, self.valid, !opened else { return }
+                self.linkBlocked = true
             }
         }
     }
@@ -743,7 +779,7 @@ enum BotTransitionText { case list, chat, reload, resume }
            webView === self.webView, webView.url.map(service.policy.allows) == true {
             mediaGate.navigationCommitted(generation)
         }
-        pageCommits += 1; finishedAt = nil; linkBlocked = false
+        pageCommits += 1; finishedAt = nil; linkBlocked = false; webLoginPrompt = false
         if serverError { serverError = false; failed = true }
         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page. On the
         // commit, not the start: a download or an empty answer never commits and leaves the shown page as it is.
@@ -1041,6 +1077,8 @@ struct BotServiceScreen: View {
     @State private var preview: ChatAttachmentPreviewTarget?
     private enum ServiceFollowUp { case local, service(UUID, manage: Bool), web(UUID, URL?), manage, downloads, pairing, share }
     @State private var sharing = false
+    /// The service's address waiting for 開啟 in Play's external-link question (G10).
+    @State private var browserOption: URL?
     private struct Retirement: Identifiable { let remove: Bool; var id: Bool { remove } }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -1073,6 +1111,28 @@ struct BotServiceScreen: View {
         }
         .padding(.horizontal, 12)
         .background(palette.background)
+    }
+
+    /// Play's App Store notices (BotServiceActivity.kt:290-297): on a sign-in page or after a blocked link, its help text
+    /// and 「在瀏覽器開啟服務網站」, which asks first like any external link; on a sign-in page, the note to finish there.
+    @ViewBuilder private var browserOptionRows: some View {
+        if let url = web.browserOptionURL {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(localizer.text(.botWebBrowserOptionHelp))
+                    .scaledFont(size: 12).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("bot.browserOption.help")
+                Button(localizer.text(.botWebOpenServiceInBrowser)) { browserOption = url }
+                    .scaledFont(size: 14, weight: .medium).foregroundStyle(palette.accent).frame(minHeight: 40)
+                    .accessibilityIdentifier("bot.browserOption.open")
+            }
+            .padding(.horizontal, 12).background(palette.background)
+        }
+        if web.webLoginPrompt {
+            Text(localizer.text(.botWebLoginPrompt))
+                .scaledFont(size: 12).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.vertical, 4).background(palette.background)
+                .accessibilityIdentifier("bot.loginPrompt")
+        }
     }
 
     private func externalRecoveryRow(_ document: UUID) -> some View {
@@ -1108,6 +1168,7 @@ struct BotServiceScreen: View {
                     if web.failed { failureRow }
                     if let request = web.externalRecovery { externalRecoveryRow(request.id) }
                     else if web.linkBlocked { blockedRow }
+                    browserOptionRows
                     // Android's status line for downloads, over the website's own controls too.
                     BotDownloadStatusLine(web: web, downloads: web.downloads, localizer: localizer) { preview = .init(url: $0) }
                 }
@@ -1151,7 +1212,8 @@ struct BotServiceScreen: View {
         .onChange(of: web.presentationAction) { _, action in
             guard let action else { return }; web.presentationAction = nil
             guard !showsServices, !showsNotifications, !showsPairing, !showsDownloads, !showsManage,
-                  web.dialog == nil, web.externalURL == nil, web.externalDownload == nil, retiring == nil else { return }
+                  web.dialog == nil, web.externalURL == nil, web.externalDownload == nil, retiring == nil,
+                  browserOption == nil else { return }
             switch action {
             case .services: showsServices = true
             // A page's own woowtech-ui://notifications link does nothing while bot push is off.
@@ -1186,10 +1248,11 @@ struct BotServiceScreen: View {
                 workspace.openWebService(id, pairingURL: url)
             }
         }
-        .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil || web.mediaConsent != nil,
+        .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil || web.mediaConsent != nil
+                       || browserOption != nil,
                    dismiss: {
                        if let consent = web.mediaConsent { web.decideMediaConsent(consent.id, allow: false) }
-                       retiring = nil; web.cancelExternalAction(external?.id)
+                       retiring = nil; browserOption = nil; web.cancelExternalAction(external?.id)
                    }) {
             if let consent = web.mediaConsent {
                 BotDialogSurface {
@@ -1209,6 +1272,20 @@ struct BotServiceScreen: View {
                 }
             } else if let retiring {
                 BotRetireDialog(remove: retiring.remove, localizer: localizer, confirm: { retire(retiring) }, cancel: { self.retiring = nil })
+            } else if let url = browserOption {
+                // Play's App Store edition: the host with its port and the note that the browser signs in on its own.
+                BotDialogSurface {
+                    BotDialogTitle(text: t("在外部瀏覽器開啟連結？", "Open link in your browser?"))
+                    BotDialogBody(text: url.host.map { host in url.port.map { host + ":\($0)" } ?? host } ?? "")
+                    BotDialogBody(text: localizer.text(.botWebExternalSessionNotice))
+                    HStack(spacing: 10) {
+                        BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.browserOption.cancel") { browserOption = nil }
+                        BotDialogButton(title: t("開啟", "Open"), kind: .confirm, identifier: "bot.browserOption.confirm") {
+                            browserOption = nil
+                            web.openServiceInBrowser(url) { url, completion in openURL(url, completion: completion) }
+                        }
+                    }.padding(.top, 24)
+                }
             } else if let external, external.kind == .open {
                 BotDialogSurface {
                     BotDialogTitle(text: t("在外部瀏覽器開啟連結？", "Open link in your browser?"))

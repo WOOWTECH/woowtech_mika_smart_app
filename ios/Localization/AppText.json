@@ -13937,6 +13937,42 @@
       }
     },
     {
+      "case": "botWebBrowserOptionHelp",
+      "key": "bot.web.browserOptionHelp",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "若網站需要其他登入服務，可在瀏覽器開啟服務網站重新開始登入。",
+        "en": "If this website requires another sign-in provider, you can start again on the service website in your browser."
+      }
+    },
+    {
+      "case": "botWebOpenServiceInBrowser",
+      "key": "bot.web.openServiceInBrowser",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "在瀏覽器開啟服務網站",
+        "en": "Open service website in browser"
+      }
+    },
+    {
+      "case": "botWebLoginPrompt",
+      "key": "bot.web.loginPrompt",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "若網站要求登入或配對，請在網站完成後使用工作區。",
+        "en": "If the website asks you to sign in or pair, complete it there to use the workspace."
+      }
+    },
+    {
+      "case": "botWebExternalSessionNotice",
+      "key": "bot.web.externalSessionNotice",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "瀏覽器與此 App 的網站使用不同的登入狀態。在瀏覽器登入不會自動登入此處。",
+        "en": "Your browser and this app use separate website sessions. Signing in in your browser does not automatically sign you in here."
+      }
+    },
+    {
       "case": "chatAudioMixEntry",
       "key": "chat.audioMix.entry",
       "parameters": [],

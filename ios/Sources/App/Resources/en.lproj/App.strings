@@ -1406,6 +1406,10 @@
 "bot.savedServices.note" = "The switcher shows services with verified pairing. Manage preserved records here.";
 "bot.savedServices.empty" = "No saved services";
 "bot.savedServices.error" = "Could not save the change. Try again later.";
+"bot.web.browserOptionHelp" = "If this website requires another sign-in provider, you can start again on the service website in your browser.";
+"bot.web.openServiceInBrowser" = "Open service website in browser";
+"bot.web.loginPrompt" = "If the website asks you to sign in or pair, complete it there to use the workspace.";
+"bot.web.externalSessionNotice" = "Your browser and this app use separate website sessions. Signing in in your browser does not automatically sign you in here.";
 "chat.audioMix.entry" = "Mix audio on device";
 "chat.audioMix.result" = "Local audio mix";
 "chat.audioMix.privacy" = "This audio is not sent to the model. You choose whether to share it. The temporary result is removed when you leave this conversation.";

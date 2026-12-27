@@ -107,7 +107,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | G7 | 剪貼簿 | Android 清單沒列為已接上 | 有 | differs | 是 | 等 Android 無障礙測試結果 |
 | G8 | 全螢幕影片、深淺色注入、掃 QR 配對 | BotWebFullscreen.kt；BotWorkspaceAppearance.kt；BotPairingQr.kt | 有（docs/MOBILE-CAPABILITY-AUDIT-1202.md） | same | 否 | — |
 | G9 | 連不上時：一行錯誤加「重試」 | BotServiceActivity.kt:284-288 | BotWebSession.swift:1051 | same（兩邊都要改成 App 自己的錯誤頁） | 是 | 以 Android 版為準 |
-| G10 | 「在瀏覽器開啟服務網站」和登入提示 | BotServiceActivity.kt:290-297 | 沒查到 | play_only_doable | 是 | — |
+| G10 | 「在瀏覽器開啟服務網站」和登入提示 | BotServiceActivity.kt:290-297（只在 PLAY_EDITION） | BotWebSession.swift 的 browserOptionRows、noteTransitionShown、openServiceInBrowser；新開關 WoowFeatureServiceBrowserOption（上架版 true、Bot 版 false） | play_only_doable→照 Play（本機已改、未編譯、未實測） | 是 | 照 Play：轉場輪詢看到登入表單（workspace-list.js 回 form）時，頂部狀態區顯示「若網站需要其他登入服務，可在瀏覽器開啟服務網站重新開始登入。」＋「在瀏覽器開啟服務網站」按鈕，下面再一行「若網站要求登入或配對，請在網站完成後使用工作區。」；出現「此連結不屬於設定的服務，或格式無效。」時也顯示說明＋按鈕（沒有登入那行）；換頁（commit）就清掉。服務網址要是 https、有主機、沒有帳密、不超過 2,048 字（Play 的 safeExternal）。按下去先問「在外部瀏覽器開啟連結？」，內文是主機（含埠）和「瀏覽器與此 App 的網站使用不同的登入狀態。在瀏覽器登入不會自動登入此處。」，按「開啟」才用系統瀏覽器（openURL＝UIApplication.open）開服務網址。文字照 Play 原文，新增 4 個 App 文字目錄字串。已知差異：① 開不起來時 Play 顯示「無法載入服務…」，iOS 沿用既有外部連結的做法顯示「此連結不屬於…」那行；② Play 的通知區有最高半個畫面、可捲動，iOS 的頂部狀態區沒有限高；③ iOS 原本的外部連結對話框（點網頁裡的外部連結）只顯示主機，沒有 Play 上架版的埠和登入狀態說明，這次沒改。測試：新增 BotServiceBrowserOptionTests（網址條件、顯示條件、開啟與失敗），AppEditionIdentityIntegrationTests 改釘 10 個鍵；沒有 UI 測試（需要有登入表單的測試網站），等 runner 跑 |
 | G11 | 「外部連結暫停／重新載入網頁」提示列 | 沒有 | BotWebSession.swift:1078-1092 | differs（保留） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：保留，算第 4 題的例外（防丟草稿的保護），程式不改 |
 | G12 | 服務管理：掃 QR、重新載入、分享網址、中斷、登出、移除 | BotServiceActivity.kt:380-470 | BotWorkspaceSheets.swift:255-330 | same | 否 | — |
 | G13 | 原生連線 | 正式版只留「復原專用」（woowtech/…/BotNativeActivity.kt:79,107） | 只在除錯版模擬器（BotWorkspaceSheets.swift:120-141） | differs | 否 | iOS 沒上架過原生配對，不需要復原入口 |
@@ -150,16 +150,22 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 
 | 新開關 | 對應的列 | commit | 上架版關掉後 |
 |---|---|---|---|
-| WoowFeatureOfficeFiles | D9 | ebd3bf4a3、21b86d25c | file_create 只做 PDF |
+| WoowFeatureOfficeFiles | D9 | ebd3bf4a3、21b86d25c | file_create 只做 PDF；D8 之後是 PDF、HTML、CSV（7db2761c6） |
 | WoowFeatureReplyExport | D5 | 同上 | 訊息選單沒有「產生文件」 |
 | WoowFeatureLocalAudio | C7、D3 | 同上 | 沒有「中文朗讀」、「本機音訊混音」 |
 | WoowFeatureSearchEngineChoice | F3 | 同上 | 一律 Google |
 | WoowFeatureLANModelHTTP | C3 | ebd3bf4a3、bd4261d96 | 模型／MCP 的 HTTP 只能連 127.0.0.1、localhost |
 | WoowFeatureShareIn | G14 | — | **這次不做**（分享擴充還在骨架階段） |
 
+G10 另加一個方向相反的開關（Play 只有上架版有的功能）：
+
+| 開關 | 上架版（Release／Debug） | Bot 版 | 對應的列 | 說明 |
+|---|---|---|---|---|
+| WoowFeatureServiceBrowserOption | true | false | G10 | woowtechbot 服務頁的「在瀏覽器開啟服務網站」和登入提示。上面說過 Info-WoowtechBot.plist 沒有建置在用，所以實際上目前所有建置都是開 |
+
 B4e「允許助手改自己的設定」不是版本開關，是使用者在「設定 › 任務執行」裡的開關，兩個版本都有、預設都關（b38f56a82、a50b48969）。
 
-`Tests/AssistantBrowserIntegrationTests/AppEditionIdentityIntegrationTests.swift` 現在釘 9 個鍵：上架版 `[false, false, false, true, false, false, false, false, false]`，Bot 版全部 true；另外檢查 App 啟動後 `ModelTransportPolicy.allowsLocalNetworkHTTP` 跟 `AppEditionFeatures.lanModelHTTP` 一樣。要在打包好的 App 裡跑才驗得到。
+`Tests/AssistantBrowserIntegrationTests/AppEditionIdentityIntegrationTests.swift` 現在釘 10 個鍵：上架版 `[false, false, false, true, false, false, false, false, false, true]`，Bot 版前 9 個 true、最後的 ServiceBrowserOption false；另外檢查 App 啟動後 `ModelTransportPolicy.allowsLocalNetworkHTTP` 跟 `AppEditionFeatures.lanModelHTTP` 一樣。要在打包好的 App 裡跑才驗得到。
 
 F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問，再決定加不加開關。
 
