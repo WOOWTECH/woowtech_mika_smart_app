@@ -18,9 +18,22 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,6 +48,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.wangzan101.mika.ui.BotUiCard
 import com.wangzan101.mika.ui.BotUiCardDivider
+import com.wangzan101.mika.ui.BotUiPillButton
 import com.wangzan101.mika.ui.BotUiSettingsRow
 import com.wangzan101.mika.ui.BotUiSheet
 import com.wangzan101.mika.ui.NoDialogDim
@@ -125,6 +139,15 @@ class BotServiceActivity : ComponentActivity() {
     private var foreignDownload by mutableStateOf<ForeignDownload?>(null)
     private var sessionHints: Job? = null
     private var status by mutableStateOf<Int?>(null)
+    /**
+     * The main frame of the shown page failed to load: the woowtechbot-style error page covers it until a retry, or until a
+     * later main-frame document finishes without a failure ([mainFrameFailures]). Set and cleared through [showLoadError] and
+     * [clearLoadError] only.
+     */
+    private var loadError by mutableStateOf<BotServiceLoadError?>(null)
+    private val mainFrameFailures = BotMainFrameFailures()
+    /** Profiles whose parked page failed (or was left on the error page): switching back to it loads it again once. */
+    private val parkedFailures = mutableSetOf<String>()
     private var initialPairing: Pair<String, String>? = null
     private val pairedViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private var loading by mutableStateOf(false)
@@ -232,6 +255,7 @@ class BotServiceActivity : ComponentActivity() {
                 if (revealed && view != null && view !in pairedViews && !BotWebSessions.hasPairingHistory(view) && view.canGoBack()) {
                     // Same-document Back does not necessarily produce onPageStarted.
                     shareBridges[view]?.historyNavigation()
+                    clearLoadError()
                     view.goBack()
                 } else finish()
             }
@@ -254,7 +278,7 @@ class BotServiceActivity : ComponentActivity() {
                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) continue
                 val now = System.currentTimeMillis()
                 if (settleFrom != 0L && (touchedAt > settleFrom || now - settleFrom > 2_500L)) { landOnList = false; break }
-                if (status != null || now - started > 600_000L) { landOnList = false; revealed = true; break }
+                if (status != null || loadError != null || now - started > 600_000L) { landOnList = false; revealed = true; break }
                 if (!revealed && now - started > 20_000L) { revealed = true; if (last != "boot" && last != "connecting") landOnList = false }
                 val view = webView ?: continue
                 if (pageStarts <= transitionFrom) continue
@@ -280,7 +304,8 @@ class BotServiceActivity : ComponentActivity() {
         }
         // A site that is not a woowtechbot workspace keeps a bar of its own, in the app's style: services, name, more.
         // Without a page (unsupported device, disconnected service) there is nothing to wait for, so the bar shows at once.
-        val chrome = (revealed || !isolated || !service.enabled) && !integrated
+        // The error page keeps the bar, so the services list and the menu stay one tap away.
+        val chrome = (revealed || !isolated || !service.enabled) && (!integrated || loadError != null)
         Scaffold(containerColor = MikaTheme.colors.bg, topBar = {
             if (chrome) Row(Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -306,6 +331,7 @@ class BotServiceActivity : ComponentActivity() {
                     Text(stringResource(R.string.bot_services_disconnected), Modifier.padding(16.dp))
                     Button(onClick = {
                         startTransition(list = true, R.string.bot_services_opening_list)
+                        clearLoadError()
                         runCatching { registry.setEnabled(service.id, true) }.onFailure { status = R.string.bot_services_action_error }
                     }, modifier = Modifier.padding(16.dp)) { Text(stringResource(R.string.bot_services_connect)) }
                 } else {
@@ -320,17 +346,28 @@ class BotServiceActivity : ComponentActivity() {
                     }) {
                     key(service.profileName, reload) {
                         val view = remember(service.profileName, reload) {
+                            // A parked page that failed is never shown as it was: it is loaded again (a renewed failure shows the
+                            // error page, since it is the shown view by then). Opening a service lands on its list, which loads anyway.
+                            val failedWhileParked = parkedFailures.remove(service.profileName)
                             runCatching {
                                 parked.remove(service.profileName)?.also {
-                                    webView = it; activeService = service; it.onResume()
+                                    // Another WebView is shown: its last start says nothing about this one's next failure.
+                                    webView = it; activeService = service; mainFrameFailures.navigating(); it.onResume()
                                     refreshShareAdmission(it)
-                                    if (landOnList) { transitionFrom = pageStarts; it.loadUrl(BotWebTarget.url(service)) } else applyAppearance(it)
+                                    if (landOnList) { transitionFrom = pageStarts; it.loadUrl(BotWebTarget.url(service)) }
+                                    else { applyAppearance(it); if (failedWhileParked) reloadPage(it) }
                                 }
                                     ?: createWebView(service)
-                            }.getOrElse { status = R.string.bot_services_load_failed; null }
+                            }.getOrElse { showLoadError(BotServiceLoadErrors.of(BotLoadFailure.UNKNOWN, service.origin), null); null }
                         }
                         if (view != null) {
                             AndroidView(factory = { view.post { refreshShareAdmission(view) }; view }, modifier = Modifier.fillMaxSize())
+                            // TalkBack must not reach the failed page under the error page.
+                            val covered = loadError != null
+                            SideEffect {
+                                view.importantForAccessibility = if (covered) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                    else android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                            }
                             DisposableEffect(view) { onDispose {
                                 pauseShare(view)
                                 fullscreen.invalidate(view)
@@ -345,6 +382,9 @@ class BotServiceActivity : ComponentActivity() {
                                 } else destroy(view)
                             } }
                         }
+                    }
+                    loadError?.let { error ->
+                        ServiceErrorPage(error, onRetry = { retry() }, onUseLocal = { useLocalAssistant() }, onServices = { choosing = true })
                     }
                     ServiceTransitionOverlay(!revealed, service.name, stringResource(transitionText))
                     }
@@ -362,7 +402,8 @@ class BotServiceActivity : ComponentActivity() {
                     webView?.let { pauseShare(it) }
                     webView?.let { fullscreen.invalidate(it) }
                     pendingExternal = null
-                    selectedService = id; intent = intent(this, id); integrated = false; status = null
+                    if (loadError != null) parkedFailures += service.profileName
+                    selectedService = id; intent = intent(this, id); integrated = false; status = null; clearLoadError()
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
             }, onClose = { choosing = false }, selectedId = service.id, onManage = { id ->
@@ -371,7 +412,8 @@ class BotServiceActivity : ComponentActivity() {
                     webView?.let { pauseShare(it) }
                     webView?.let { fullscreen.invalidate(it) }
                     pendingExternal = null
-                    selectedService = id; intent = intent(this, id); integrated = false; status = null
+                    if (loadError != null) parkedFailures += service.profileName
+                    selectedService = id; intent = intent(this, id); integrated = false; status = null; clearLoadError()
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
                 managing = true
@@ -397,7 +439,7 @@ class BotServiceActivity : ComponentActivity() {
                     })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_disconnect), icon = MikaIcons.Link,
-                        onClick = { managing = false; registry.setEnabled(service.id, false); destroyWebView() })
+                        onClick = { managing = false; registry.setEnabled(service.id, false); clearLoadError(); destroyWebView() })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_logout), icon = MikaIcons.Lock, onClick = { managing = false; confirmLogout = true })
                     BotUiCardDivider()
@@ -660,6 +702,7 @@ class BotServiceActivity : ComponentActivity() {
             owners[view] = service
             activeService = service
             webView = view
+            mainFrameFailures.navigating()
             view.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -730,6 +773,7 @@ class BotServiceActivity : ComponentActivity() {
                         locationPermissions.cancelPending()
                         cancelFileSelection(view)
                         pageStarts++; loading = true; integrated = false; finishedAt = 0L
+                        mainFrameFailures.started(url, pageStarts)
                         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page.
                         if (revealed && landOnList) {
                             transitionFrom = pageStarts - 1; transitionText = R.string.bot_services_opening_list; revealed = false; transition++
@@ -747,7 +791,12 @@ class BotServiceActivity : ComponentActivity() {
                     shareBridges[view]?.bind(url)
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
-                    if (webView === view) { loading = false; finishedAt = System.currentTimeMillis() }
+                    if (webView === view) {
+                        loading = false; finishedAt = System.currentTimeMillis()
+                        // A later document loaded without a failure of its own (a 5xx page that reloaded itself after the server
+                        // came back, say): the website works again, so the error page goes.
+                        if (mainFrameFailures.finished(url, pageStarts) && loadError != null) clearLoadError()
+                    }
                     applyAppearance(view)
                     for (delay in listOf(250L, 1000L, 3000L)) view.postDelayed({
                         if (webView === view && !isDestroyed) applyAppearance(view)
@@ -764,18 +813,40 @@ class BotServiceActivity : ComponentActivity() {
                     }, 2000)
                     if (service.policy.allows(url.orEmpty())) runCatching { BotServices.onSessionMayHaveChanged(service) }
                 }
+                // Only the main frame's failure covers the page; a failed image or script never does.
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) { loading = false; status = R.string.bot_services_load_failed }
+                    if (!request.isForMainFrame) return
+                    if (webView !== view) { noteParkedFailure(view, service); return }
+                    loading = false
+                    val raw = BotServiceLoadErrors.fromWebError(error.errorCode, error.description?.toString(), online(), service.policy.insecureLan)
+                    // A cancelled certificate error may be followed by a vague report of the same load; it stays a certificate error.
+                    val kind = BotServiceLoadErrors.merge(loadError?.kind, raw)
+                    showLoadError(BotServiceLoadErrors.of(kind, service.origin), request.url.toString())
                 }
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                    if (request.isForMainFrame && response.statusCode >= 500) { loading = false; status = R.string.bot_services_load_failed }
+                    if (!request.isForMainFrame) return
+                    // 404/410 (a single-page app's deep link) and Cloudflare's 503 check stay with the website.
+                    val kind = BotServiceLoadErrors.fromHttpStatus(response.statusCode, response.responseHeaders) ?: return
+                    if (webView !== view) { noteParkedFailure(view, service); return }
+                    loading = false
+                    showLoadError(BotServiceLoadErrors.of(kind, service.origin, response.statusCode), request.url.toString())
                 }
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-                    handler.cancel(); loading = false; status = R.string.bot_services_tls_error
+                    // Never proceed: there is no "continue anyway". The service's own address failing TLS means the page
+                    // itself cannot load (its sub-resources share the certificate); another site's file is only blocked.
+                    handler.cancel()
+                    val own = service.policy.allows(error.url.orEmpty())
+                    if (webView !== view) { if (own) noteParkedFailure(view, service); return }
+                    loading = false
+                    if (own) showLoadError(BotServiceLoadErrors.of(BotLoadFailure.CERTIFICATE, service.origin), error.url)
+                    else status = R.string.bot_services_tls_error
                 }
                 override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) { handler.cancel() }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    destroy(view); status = R.string.bot_services_load_failed; return true
+                    val shown = webView === view
+                    destroy(view)
+                    if (shown) showLoadError(BotServiceLoadErrors.of(BotLoadFailure.PAGE_CRASHED, service.origin), null)
+                    return true
                 }
             }
             view.webChromeClient = object : WebChromeClient() {
@@ -990,13 +1061,48 @@ class BotServiceActivity : ComponentActivity() {
         shareBridges[view]?.pause()
     }
     private fun destroyWebView() { webView?.let(::destroy) }
+    /** False when Android has no network that can reach the internet; null when it cannot tell. */
+    private fun online(): Boolean? = runCatching {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java) ?: return null
+        val network = manager.activeNetwork ?: return false
+        manager.getNetworkCapabilities(network)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: false
+    }.getOrNull()
+    /**
+     * The error page's "use the local assistant": the same as the services sheet's local assistant (close this screen; the
+     * local assistant is under it). A notification may have opened this screen on its own; then the local assistant opens
+     * first. An explicit intent, so BotResumeEntry does not bring this service back.
+     */
+    private fun useLocalAssistant() {
+        if (isTaskRoot) runCatching { startActivity(Intent(this, com.wangzan101.mika.ui.MainActivity::class.java)) }
+        finish()
+    }
     private fun retry() {
+        clearLoadError()
         startTransition(list = false, R.string.bot_services_reloading)
-        webView?.let { view ->
-            shareBridges[view]?.beforeNavigation()
-            if (view in pairedViews || BotWebSessions.hasPairingHistory(view)) { pairedViews.add(view); view.loadUrl(activeService?.let { BotWebTarget.url(it) } ?: return); view.clearHistory() }
-            else view.reload()
-        } ?: run { reload++ }
+        webView?.let(::reloadPage) ?: run { reload++ }
+    }
+    /** Loads the page again; a page that came from a pairing link goes to the service's address instead (the code is used once). */
+    private fun reloadPage(view: WebView) {
+        shareBridges[view]?.beforeNavigation()
+        // A failure of this load may come before its own start: it must not be taken for the earlier page of the same address.
+        // (Switching the shown WebView calls navigating() as well, so the parked page's landOnList loadUrl is covered too.)
+        if (webView === view) mainFrameFailures.navigating()
+        if (view in pairedViews || BotWebSessions.hasPairingHistory(view)) { pairedViews.add(view); view.loadUrl(activeService?.let { BotWebTarget.url(it) } ?: return); view.clearHistory() }
+        else view.reload()
+    }
+    /** Covers the shown page with the error page; [failedUrl] is the failed main-frame address (never shown). */
+    private fun showLoadError(error: BotServiceLoadError, failedUrl: String?) {
+        loadError = error
+        mainFrameFailures.failed(failedUrl, pageStarts)
+        if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA", "loadError kind=" + error.kind + " status=" + error.httpStatus)
+    }
+    private fun clearLoadError() {
+        loadError = null
+        mainFrameFailures.reset()
+    }
+    /** A parked page's main frame failed: it is loaded again when its service is shown (it stays out of sight until then). */
+    private fun noteParkedFailure(view: WebView, service: BotService) {
+        if (parked[service.profileName] === view) parkedFailures += service.profileName
     }
     private fun launchFilePicker(view: WebView, picker: Intent) {
         filePickerInFlight = true
@@ -1186,5 +1292,78 @@ private fun ServiceTransition(name: String, text: String, blocking: Boolean) {
         Text(text, Modifier.padding(horizontal = 32.dp), color = c.ink2, fontSize = 14.sp, lineHeight = 20.sp)
         Spacer(Modifier.height(20.dp))
         CircularProgressIndicator(Modifier.size(20.dp), color = c.ink3, strokeWidth = 2.dp, trackColor = Color.Transparent)
+    }
+}
+
+/**
+ * Owner 2026-12-25: a service that cannot open gets a page in woowtechbot's style instead of a one-line message: the page
+ * colour, a neutral icon tile (red only for a blocked certificate), a title, the host, a plain reason and three ways on:
+ * retry, the local assistant, the services list. Same tokens and pill buttons as the rest of the woowtechbot screens. It
+ * takes the taps meant for the failed page under it and scrolls when the text is large.
+ */
+@Composable
+private fun ServiceErrorPage(error: BotServiceLoadError, onRetry: () -> Unit, onUseLocal: () -> Unit, onServices: () -> Unit) {
+    val c = MikaTheme.colors
+    val certificate = error.kind == BotLoadFailure.CERTIFICATE
+    Box(Modifier.fillMaxSize().background(c.bg).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(if (certificate) c.badSoft else c.neutralSoft),
+                contentAlignment = Alignment.Center) {
+                Icon(serviceErrorIcon(error.kind), null, Modifier.size(28.dp), tint = if (certificate) c.bad else c.ink2)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.bot_service_error_title),
+                Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+                color = c.ink, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            if (error.host.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(R.string.bot_service_error_host_label, error.host), color = c.ink3, fontSize = 13.sp, lineHeight = 18.sp,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(serviceErrorReason(error), color = c.ink2, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(24.dp))
+            Column(Modifier.widthIn(max = 320.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // 48 dp: the minimum touch target, also with the largest font.
+                BotUiPillButton(stringResource(R.string.bot_services_retry), onRetry, Modifier.heightIn(min = 48.dp),
+                    icon = MikaIcons.Refresh, primary = true)
+                BotUiPillButton(stringResource(R.string.bot_service_error_use_local, stringResource(R.string.app_name)), onUseLocal,
+                    Modifier.heightIn(min = 48.dp), icon = MikaIcons.Home)
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onServices),
+                    contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.bot_service_error_services), color = c.ink2, fontSize = 14.sp, lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+private fun serviceErrorIcon(kind: BotLoadFailure): ImageVector = when (kind) {
+    BotLoadFailure.OFFLINE -> MikaIcons.Globe
+    BotLoadFailure.HOST_NOT_FOUND -> MikaIcons.Search
+    BotLoadFailure.LAN_UNREACHABLE -> MikaIcons.Home
+    BotLoadFailure.TIMEOUT -> MikaIcons.Clock
+    BotLoadFailure.CERTIFICATE -> MikaIcons.Lock
+    BotLoadFailure.PAGE_CRASHED -> MikaIcons.Refresh
+    BotLoadFailure.UNREACHABLE, BotLoadFailure.SERVER, BotLoadFailure.BUSY, BotLoadFailure.UNKNOWN -> MikaIcons.Warning
+}
+
+@Composable
+private fun serviceErrorReason(error: BotServiceLoadError): String {
+    val status = error.httpStatus
+    return when (error.kind) {
+        BotLoadFailure.OFFLINE -> stringResource(R.string.bot_service_error_offline)
+        BotLoadFailure.HOST_NOT_FOUND -> stringResource(R.string.bot_service_error_host_not_found)
+        BotLoadFailure.LAN_UNREACHABLE -> stringResource(R.string.bot_service_error_lan_unreachable)
+        BotLoadFailure.UNREACHABLE -> stringResource(R.string.bot_service_error_unreachable)
+        BotLoadFailure.TIMEOUT -> stringResource(R.string.bot_service_error_timeout)
+        BotLoadFailure.CERTIFICATE -> stringResource(R.string.bot_service_error_certificate)
+        BotLoadFailure.SERVER -> if (status != null) stringResource(R.string.bot_service_error_server, status)
+            else stringResource(R.string.bot_service_error_unreachable)
+        BotLoadFailure.BUSY -> stringResource(R.string.bot_service_error_busy)
+        BotLoadFailure.PAGE_CRASHED -> stringResource(R.string.bot_service_error_crashed)
+        BotLoadFailure.UNKNOWN -> stringResource(R.string.bot_service_error_unknown)
     }
 }

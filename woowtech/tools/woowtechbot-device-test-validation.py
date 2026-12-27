@@ -57,6 +57,58 @@ class ResultValidationTest(unittest.TestCase):
         self.assertTrue(problems)
 
 
+class ServiceErrorPageDefaultTestListTest(unittest.TestCase):
+    root = Path(__file__).resolve().parents[2]
+
+    def source(self, selector):
+        cls = selector.split('#')[0]
+        return self.root / 'app/src/androidTest/java' / (cls.replace('.', '/') + '.kt')
+
+    def test_default_list_is_unique_and_every_class_exists(self):
+        self.assertEqual(len(device_test.TESTS), len(set(device_test.TESTS)))
+        for selector in device_test.TESTS:
+            with self.subTest(selector=selector):
+                self.assertTrue(self.source(selector).is_file(), selector)
+
+    def test_service_error_page_device_test_runs_by_default(self):
+        selector = 'com.wangzan101.mika.woowbot.BotServiceErrorPageDeviceTest'
+        self.assertIn(selector, device_test.TESTS)
+        source = self.source(selector).read_text()
+        for name in ['unreachableServiceShowsTheErrorPageWithTheHostOnlyAndThreeWaysOn', 'serviceUnavailableCoversThePage',
+                     'cloudflareChallengeIsNotCovered', 'notFoundIsNotCovered',
+                     'retryAfterTheServiceIsBackRemovesTheErrorPage',
+                     'websiteReloadOfTheSameAddressThatFailsKeepsTheErrorPage']:
+            self.assertIn('@Test fun ' + name + '()', source)
+        # Disposable emulator and synthetic websites only; strings from R.string, never hard-coded.
+        self.assertIn('Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish")', source)
+        self.assertIn('R.string.bot_service_error_title', source)
+        self.assertNotIn('@Ignore', source)
+
+    def test_service_error_page_retry_waits_for_the_overlay_and_then_the_request(self):
+        # CI 2026-12-27: Retry was tapped while the opening overlay (moved by the compose test clock) still took the taps.
+        # Every Retry tap waits for the overlay to go first, then checks the request reached the website before the title,
+        # and a timeout says what it saw.
+        source = self.source('com.wangzan101.mika.woowbot.BotServiceErrorPageDeviceTest').read_text()
+        tests = source.split('@Test fun ')[1:]
+        taps = 0
+        for test in tests:
+            lines = test.splitlines()
+            for index, line in enumerate(lines):
+                if line.strip() != 'tapRetry()':
+                    continue
+                taps += 1
+                self.assertIn('awaitOverlayGone(', '\n'.join(lines[:index]), test.split('(')[0])
+                self.assertTrue(any('awaitRootRequestAfter(' in after for after in lines[index + 1:index + 4]), test.split('(')[0])
+        self.assertEqual(2, taps)
+        # The Retry button is tapped through tapRetry() only.
+        self.assertEqual(1, source.count('hasText(str(R.string.bot_services_retry), substring = false) and hasClickAction()'))
+        self.assertIn('timed out waiting for the website page $title; " + diagnosis()', source)
+        self.assertIn('compose.waitUntil(20_000) { overlayGone() }', source)
+        self.assertIn('printToString(maxDepth = Int.MAX_VALUE)', source)
+        for field in ['rootRequests=', 'errorPageShown=', 'overlayUp=', 'webViewFound=', 'url=', 'document.title=']:
+            self.assertIn(field, source)
+
+
 class ShareInDefaultTestListTest(unittest.TestCase):
     """The default emulator run (device tests on API 35/36) only runs what TESTS names; a missing class fails the run."""
     root = Path(__file__).resolve().parents[2]
