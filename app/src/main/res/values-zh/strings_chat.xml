@@ -107,6 +107,9 @@
     <string name="attach_no_camera">没有能拍照的相机 App</string>
     <string name="attach_camera_denied">没有相机权限，先改从相册选照片；要拍照请到系统设置里打开相机权限</string>
     <string name="attach_camera_failed">相机打不开，先改从相册选照片</string>
+    <string name="attach_camera_blocked_title">相机权限已关闭</string>
+    <string name="attach_camera_blocked_body">之前没有允许相机，手机不会再问了。要拍照请到系统设置里本 App 的权限页打开「相机」；也可以先从相册选照片。</string>
+    <string name="attach_camera_use_album">从相册选</string>
     <string name="attach_gone">这个附件已经不在了</string>
     <string name="attach_importing">正在添加附件…</string>
     <string name="attach_remove">去掉%1$s</string>
