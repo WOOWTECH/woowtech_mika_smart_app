@@ -393,7 +393,7 @@ class BotServiceActivity : ComponentActivity() {
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_share), icon = MikaIcons.Share, onClick = {
                         managing = false
-                        runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, service.origin), getString(R.string.bot_services_share))) }
+                        runCatching { startActivity(BotShareOut.chooser(this@BotServiceActivity, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, service.origin), getString(R.string.bot_services_share))) }
                     })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_disconnect), icon = MikaIcons.Link,

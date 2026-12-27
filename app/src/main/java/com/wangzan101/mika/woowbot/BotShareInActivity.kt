@@ -76,6 +76,12 @@ class BotShareInActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val action = intent.action
         if (!BuildConfig.WOOWTECHBOT_ENABLED || (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE)) { finish(); return }
+        // A share started inside this app must not come back in (every chooser here excludes this entry, BotShareOut; this is
+        // the second line for a chooser or launcher that ignores the exclusion). A caller can only fake this to be refused.
+        if (fromThisApp()) {
+            Toast.makeText(applicationContext, R.string.bot_share_in_from_self, Toast.LENGTH_LONG).show()
+            finish(); return
+        }
         // A recreated screen reads the same intent again; the earlier copy is swept with its session.
         val incoming = runCatching { read(intent) }.getOrNull()
         if (incoming == null) failed = true
@@ -97,6 +103,16 @@ class BotShareInActivity : ComponentActivity() {
         // Closed without a target: the copies go now (an unfinished copy is swept with its unclaimed session).
         if (!routed && isFinishing) staged?.sessionId?.let { id -> runCatching { BotShareInStore(BotShareInProvider.root(this)).discard(id) } }
         super.onDestroy()
+    }
+
+    /**
+     * The chooser starts the target as the original caller, so the referrer names the app that shared; callingPackage is
+     * only set for a result-expecting launch. Either one naming this package means the share started here.
+     */
+    private fun fromThisApp(): Boolean {
+        val ref = runCatching { referrer }.getOrNull()
+        val referrerPackage = ref?.takeIf { it.scheme == "android-app" }?.host
+        return callingPackage == packageName || referrerPackage == packageName
     }
 
     /** Main thread, quick: only the intent's own values. Grants are used in [stage]. */
@@ -157,6 +173,10 @@ class BotShareInActivity : ComponentActivity() {
         routed = true
         share.sessionId?.let { id -> runCatching { BotShareInStore(BotShareInProvider.root(this)).mark(id, BotShareInStore.Target.Mika) } }
         BotShareInbox.offerMika(BotShareInMikaHandoff(UUID.randomUUID().toString(), share.text, share.files))
+        // MainActivity is singleTask: this launch clears a service screen above it in the app's task without that screen's
+        // finish(), so its "left while on a service" record (BotResumeEntry.left in onPause) would stay and the next launcher
+        // open would go back to the service. The user chose this device's assistant: clear it here, as closing the service does.
+        runCatching { BotResumeEntry.returned(this) }
         // Our own explicit intent, no caller data. Not ACTION_MAIN + LAUNCHER, so BotResumeEntry does not reopen a service.
         runCatching {
             startActivity(Intent(this, MainActivity::class.java).setAction(ACTION_SHARED_TO_ASSISTANT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

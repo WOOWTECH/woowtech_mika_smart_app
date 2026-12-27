@@ -40,6 +40,26 @@ class AndroidShareManifestTest(unittest.TestCase):
             for forbidden in ("scheme", "host", "path", "pathPrefix", "pathPattern"):
                 self.assertIsNone(data.get(ANDROID + forbidden), forbidden)
 
+    def test_every_chooser_excludes_the_share_entry(self):
+        # A share started inside the app must not list (and loop back into) BotShareInActivity: every chooser goes through
+        # BotShareOut, which sets EXTRA_EXCLUDE_COMPONENTS. SystemPickers only resolves the chooser's package, never starts it.
+        source = ROOT / "app/src/main/java"
+        allowed = {source / "com/wangzan101/mika/woowbot/BotShareOut.kt",
+                   source / "com/wangzan101/mika/cap/phone/a11y/SystemPickers.kt"}
+        for path in source.rglob("*.kt"):
+            if path in allowed:
+                continue
+            self.assertNotIn("Intent.createChooser(", path.read_text(encoding="utf-8"), f"{path}: use BotShareOut.chooser")
+        helper = (source / "com/wangzan101/mika/woowbot/BotShareOut.kt").read_text(encoding="utf-8")
+        self.assertIn("Intent.EXTRA_EXCLUDE_COMPONENTS", helper)
+        self.assertIn("BotShareInActivity::class.java.name", helper)
+
+    def test_share_entry_refuses_own_shares_and_clears_service_resume(self):
+        entry = (ROOT / "app/src/main/java/com/wangzan101/mika/woowbot/BotShareInActivity.kt").read_text(encoding="utf-8")
+        self.assertIn("if (fromThisApp())", entry)
+        to_mika = entry[entry.index("private fun toMika("):entry.index("private fun toService(")]
+        self.assertLess(to_mika.index("BotResumeEntry.returned(this)"), to_mika.index("startActivity("))
+
     def test_service_activity_is_not_exported(self):
         root = ET.parse(MANIFESTS[1]).getroot()
         activity = next(a for a in root.findall("./application/activity")

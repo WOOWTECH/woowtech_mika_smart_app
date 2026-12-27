@@ -61,8 +61,10 @@ class BotServiceActivity:Activity() { companion object {
 var debugWebFixture: ((String)->WebResourceResponse?)? = null
 fun intent(context:Context, id:String):Intent = TODO()
 } }
+class BotShareInActivity:Activity()
 ''')
-    sources = ['BotOrigin.kt', 'BotWebTextShareController.kt', 'BotWebTextShareWire.kt', 'BotWebTextShareAndroid.kt']
+    sources = ['BotOrigin.kt', 'BotWebTextShareController.kt', 'BotWebTextShareWire.kt', 'BotWebTextShareAndroid.kt',
+               'BotShareOut.kt']
     sources += [name + '.kt' for name in ['BotWebSharePolicy', 'BotWebShareSession', 'BotWebShareStore', 'BotWebShareWire',
                                           'BotWebShareOwnership', 'BotWebShareProvider', 'BotWebShareBridge', 'BotWebShareChooserActivity',
                                           'BotWebShareCandidate']]
