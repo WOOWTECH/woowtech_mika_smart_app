@@ -437,8 +437,11 @@ final class ChatSession: ObservableObject {
     let runTimelineStore: RunTimelineStore
     /// The turns that have a record: 查看執行過程 and the 來源 chip under them.
     @Published private(set) var runTimelineIndex: [UUID: RunTimelineSummary] = [:]
-    /// The record of the turn on its way.
-    private var runDraft: RunTimelineDraft?
+    /// The record of the turn on its way: 查看執行過程 opens it while the turn runs (Play opens the run as it goes).
+    @Published private(set) var runDraft: RunTimelineDraft?
+    /// The answer each ended turn's record went under, by the record's id while it ran: a 執行過程 page opened while the
+    /// turn ran goes on with the saved record.
+    private(set) var endedRunAnswers: [UUID: UUID] = [:]
     @Published private(set) var savedSettings: SavedModelSettings?
     @Published private(set) var hasStoredKey = false
     @Published private(set) var isSubmitting = false
@@ -990,6 +993,9 @@ final class ChatSession: ObservableObject {
         let evicted = try archive.commitBranch(plan, isBusy: isSubmitting,
                                                hasUnfinishedOrUnsavedTurn: branchHasUnfinishedOrUnsavedWork)
         deleteAttachments(ofEvicted: evicted)
+        // Play copies the turns with their runId: the branch's answers open the records of the answers they copy.
+        runTimelineIndex = runTimelineStore.link(zip(plan.source.turns, plan.branch.turns)
+            .map { (source: $0.assistantID, copy: $1.assistantID) })
         // Saved: like Android, the branch opens with an empty input bar. The
         // quote goes here; opening clears the draft and waiting attachments.
         clearComposerQuote()
@@ -1440,7 +1446,8 @@ final class ChatSession: ObservableObject {
         isSubmitting = true
         requestStepLimit = selfConfiguration?.taskStepLimit
         // Play's TaskRun opens its run record when the task starts.
-        runDraft = RunTimelineDraft(goal: utterance, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit)
+        runDraft = RunTimelineDraft(goal: utterance, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit,
+                                    model: configuration.model)
         requestAutonomous = selfConfiguration?.taskAutonomous ?? false
         isMCPRun = false
         mcpReached = false
@@ -1746,9 +1753,21 @@ final class ChatSession: ObservableObject {
     /// Play's TaskEnded: the turn's record goes under its answer, and the oldest past 30 go.
     private func saveRunRecord(for assistant: ChatEntry) {
         guard let draft = runDraft else { return }
-        runDraft = nil
-        let record = draft.finished(id: assistant.id, outcome: assistant.outcome, modelCalls: assistant.metrics?.replies)
+        let record = draft.finished(id: assistant.id, outcome: assistant.outcome, modelCalls: assistant.metrics?.replies,
+                                    usage: assistant.metrics)
+        endedRunAnswers[draft.record.id] = assistant.id
         if let kept = try? runTimelineStore.save(record) { runTimelineIndex = kept }
+        runDraft = nil
+    }
+
+    /// 執行過程 opened as `id` while its turn ran: the turn so far (with the steps of a web task still on its way),
+    /// then, once it ended, the record under its answer; nil when the turn left no record.
+    func runTimelineRecord(live id: UUID) -> (record: RunTimelineRecord?, running: Bool) {
+        if let draft = runDraft, draft.record.id == id {
+            let web = webTask.flatMap { $0.isRunning ? $0.steps : nil } ?? []
+            return (draft.live(webSteps: web), true)
+        }
+        return (endedRunAnswers[id].flatMap(runTimelineStore.load), false)
     }
 
     /// The ended turn's line above its answer (Android RunMetrics): the time since it was sent and the tokens its
@@ -2267,7 +2286,8 @@ final class ChatSession: ObservableObject {
         isSubmitting = true
         // A question asked on a page is a task too: Play's TaskRun reads the step limit when it starts.
         requestStepLimit = selfConfiguration?.taskStepLimit
-        runDraft = RunTimelineDraft(goal: goal, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit)
+        runDraft = RunTimelineDraft(goal: goal, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit,
+                                    model: configuration.model)
         requestAutonomous = selfConfiguration?.taskAutonomous ?? false
         isMCPRun = false; mcpReached = false; mcpRequestCatalog = nil; mcpActivity = nil
         mcpSteps = []; mcpStepOwners = [:]; mcpUnavailableServers = []; mcpOmitted = 0; mcpSentCount = 0

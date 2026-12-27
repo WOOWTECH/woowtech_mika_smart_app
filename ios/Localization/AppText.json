@@ -14726,6 +14726,148 @@
         "zh-Hant": "檢視來源",
         "en": "View source"
       }
+    },
+    {
+      "case": "runTimelineSummaryTotal",
+      "key": "runTimeline.summary.total",
+      "parameters": [
+        {
+          "name": "time",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "共 %1$@",
+        "en": "%1$@ total"
+      }
+    },
+    {
+      "case": "runTimelineSummaryRoundTrips",
+      "key": "runTimeline.summary.roundTrips",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "和模型來回 %lld 次"
+        },
+        "en": {
+          "one": "%lld model round trip",
+          "other": "%lld model round trips"
+        }
+      }
+    },
+    {
+      "case": "runTimelineSummaryWhereTime",
+      "key": "runTimeline.summary.whereTime",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "看時間花在哪",
+        "en": "See where the time went"
+      }
+    },
+    {
+      "case": "runTimelineDurationHoursMinutes",
+      "key": "runTimeline.duration.hoursMinutes",
+      "parameters": [
+        {
+          "name": "hours",
+          "type": "Int"
+        },
+        {
+          "name": "minutes",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld 小時 %2$lld 分",
+        "en": "%1$lld h %2$lld min"
+      }
+    },
+    {
+      "case": "runTimelineMetricsInputTokens",
+      "key": "runTimeline.metrics.inputTokens",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "輸入 Token",
+        "en": "Input tokens"
+      }
+    },
+    {
+      "case": "runTimelineMetricsOutputTokens",
+      "key": "runTimeline.metrics.outputTokens",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "輸出 Token",
+        "en": "Output tokens"
+      }
+    },
+    {
+      "case": "runTimelineMetricsCachedTokens",
+      "key": "runTimeline.metrics.cachedTokens",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "快取命中",
+        "en": "Cache hits"
+      }
+    },
+    {
+      "case": "runTimelineMetricsNoUsage",
+      "key": "runTimeline.metrics.noUsage",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "沒報用量",
+        "en": "No usage reported"
+      }
+    },
+    {
+      "case": "runTimelineMetricsSteps",
+      "key": "runTimeline.metrics.steps",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "步數",
+        "en": "Steps"
+      }
+    },
+    {
+      "case": "runTimelineExport",
+      "key": "runTimeline.export",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "匯出用量記錄",
+        "en": "Export usage records"
+      }
+    },
+    {
+      "case": "runTimelineExportHint",
+      "key": "runTimeline.exportHint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "將這次的 Token 用量、快取命中和模型呼叫次數儲存為 JSONL。",
+        "en": "Save this run’s token usage, cache hits and model calls as JSONL."
+      }
+    },
+    {
+      "case": "runTimelineExported",
+      "key": "runTimeline.exported",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已儲存用量記錄",
+        "en": "Usage records saved"
+      }
+    },
+    {
+      "case": "runTimelineExportFailed",
+      "key": "runTimeline.exportFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法匯出用量記錄，請檢查記錄是否仍在、所選位置能否寫入。",
+        "en": "Couldn’t export the usage records. Check that the record is available and the destination is writable."
+      }
     }
   ]
 }

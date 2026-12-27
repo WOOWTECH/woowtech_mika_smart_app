@@ -541,6 +541,39 @@ private actor StreamMCP: MCPDiscovering {
                     && session.runTimelineStore.load(stop) == nil, "its turns' records go with it")
         return a.count
     }
+    /// Play opens the run while it goes (D10): 查看執行過程 under a running turn shows it 進行中, then the saved record once
+    /// it ends; the saved record has the turn's usage; a branch's answer opens the record of the answer it copies.
+    static func runRecordsWhileRunningAndInBranches() async throws -> Int {
+        var a = Assertions(); let e = try StreamEnvironment(); defer { e.close() }
+        let client = StreamClient(); let session = e.session(client)
+        defer { try? FileManager.default.removeItem(at: session.runTimelineStore.root) }
+        let task = try start(session, "Live run question")
+        try await wait("live stream requested") { client.counts.stream == 1 }
+        guard let live = session.runDraft?.record.id else { throw Failure(name: "a running turn has its record on the way") }
+        let running = session.runTimelineRecord(live: live)
+        try a.check(running.running && running.record?.goal == "Live run question" && running.record?.outcome == nil
+                    && running.record?.endedAt == nil, "while it runs: 進行中, the goal, no end")
+        client.emit("Live answer"); client.finish(); await task.value
+        guard let answer = session.entries.last?.id else { throw Failure(name: "the turn ended") }
+        let ended = session.runTimelineRecord(live: live)
+        try a.check(!ended.running && ended.record?.id == answer && ended.record?.outcome == .succeeded && session.runDraft == nil,
+                    "the page opened while it ran goes on with the saved record")
+        try a.check(ended.record?.usage != nil, "the saved record has the turn's usage for 運行小結")
+        guard let source = UUID(uuidString: session.conversationID),
+              let saved = e.archive.state.conversations.first(where: { $0.id == source }) else {
+            throw Failure(name: "the conversation was saved")
+        }
+        try a.check(session.branch(fromReply: answer, title: { _ in "Live · 分支" }) == .created, "branch from the answer")
+        guard let branched = session.entries.last?.id, branched != answer,
+              !session.isCurrentConversation(id: saved.id) else { throw Failure(name: "the branch opened") }
+        try a.check(session.runTimelineIndex[branched] != nil && session.runTimelineStore.load(branched)?.id == answer
+                    && session.runTimelineStore.all().count == 1,
+                    "the branch's answer opens the same record, kept once")
+        try a.check(session.deleteConversation(id: saved.id) && session.runTimelineStore.load(branched)?.goal == "Live run question"
+                    && session.runTimelineStore.load(answer) == nil,
+                    "deleting the source keeps the record for the branch")
+        return a.count
+    }
     /// iOS: a reply that was arriving when the app left the screen keeps the
     /// text already shown if the connection is then cut, marked as cut off.
     /// Without the trip away the same cut stays 沒有完成, like Play (above).
@@ -1879,7 +1912,7 @@ private actor StreamMCP: MCPDiscovering {
                 ChatStreamingChecks.leftScreenKeepsShownText(),
                 ChatStreamingChecks.requestsCarryTheLocalTime(), ChatStreamingChecks.skillOutcomeWaitsForMemoryOrganizing(),
                 ChatStreamingChecks.createdFileCardsAreTranscriptContent(), ChatStreamingChecks.settingsToolsFollowTheSwitch(),
-                ChatStreamingChecks.runRecordsFollowTheTurn(),
+                ChatStreamingChecks.runRecordsFollowTheTurn(), ChatStreamingChecks.runRecordsWhileRunningAndInBranches(),
                 ChatStreamingChecks.boundsFallbackAndSaveFailure(), ChatStreamingChecks.restoreCancelsPreview(),
                 ChatStreamingChecks.structuredToolsApplyDirectly(), ChatStreamingChecks.structuredStreamingAnswerAndReview(),
                 ChatStreamingChecks.structuredStreamingRejectionsAndCancellation(), ChatStreamingChecks.actualHTTPStream(),
@@ -1917,6 +1950,7 @@ final class ChatStreamingAppTests: XCTestCase {
     @MainActor func testCreatedFileCardsAreTranscriptContent() async throws { let n = try await ChatStreamingChecks.createdFileCardsAreTranscriptContent(); XCTAssertEqual(n, 6) }
     @MainActor func testSettingsToolsFollowTheSwitch() async throws { let n = try await ChatStreamingChecks.settingsToolsFollowTheSwitch(); XCTAssertEqual(n, 6) }
     @MainActor func testRunRecordsFollowTheTurn() async throws { let n = try await ChatStreamingChecks.runRecordsFollowTheTurn(); XCTAssertEqual(n, 6) }
+    @MainActor func testRunRecordsWhileRunningAndInBranches() async throws { let n = try await ChatStreamingChecks.runRecordsWhileRunningAndInBranches(); XCTAssertEqual(n, 6) }
     @MainActor func testLeftScreenKeepsShownText() async throws { let n = try await ChatStreamingChecks.leftScreenKeepsShownText(); XCTAssertEqual(n, 3) }
     @MainActor func testBoundsFallbackAndSaveFailure() async throws { let n = try await ChatStreamingChecks.boundsFallbackAndSaveFailure(); XCTAssertGreaterThan(n, 0) }
     @MainActor func testRestoreCancelsPreview() async throws { let n = try await ChatStreamingChecks.restoreCancelsPreview(); XCTAssertGreaterThan(n, 0) }

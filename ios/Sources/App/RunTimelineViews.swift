@@ -1,15 +1,52 @@
 import AssistantBrowser
+import AssistantModels
 import SwiftUI
 
-/// What 查看執行過程 or the 來源 chip under an answer opens.
+/// What 查看執行過程 or the 來源 chip under an answer opens, or 查看執行過程 under a turn still running.
 enum RunTimelineRoute: Identifiable, Equatable {
     case timeline(UUID)
     case sources(UUID)
+    case live(UUID)
 
     var id: String {
         switch self {
         case .timeline(let id): return "timeline-" + id.uuidString
         case .sources(let id): return "sources-" + id.uuidString
+        case .live(let id): return "live-" + id.uuidString
+        }
+    }
+}
+
+/// Play RunTimelineScreen opened while the run goes: 進行中 and the steps so far, growing as they come; when the turn
+/// ends the page goes on with its saved record (Play stops reading again once the run has ended).
+struct RunTimelineLiveView: View {
+    @ObservedObject var session: ChatSession
+    let id: UUID
+    let localizer: AppLocalizer
+
+    var body: some View {
+        if let task = session.webTask, session.runDraft?.record.id == id {
+            WithWebTask(session: session, task: task, id: id, localizer: localizer)
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
+        let now = session.runTimelineRecord(live: id)
+        return RunTimelineView(record: now.record, running: now.running, localizer: localizer)
+    }
+
+    /// A web task's steps are its own; the page follows them too.
+    private struct WithWebTask: View {
+        @ObservedObject var session: ChatSession
+        @ObservedObject var task: ChatWebTaskSession
+        let id: UUID
+        let localizer: AppLocalizer
+
+        var body: some View {
+            let now = session.runTimelineRecord(live: id)
+            RunTimelineView(record: now.record, running: now.running, localizer: localizer)
         }
     }
 }
@@ -25,6 +62,9 @@ struct RunTimelineView: View {
     var doneIdentifier = "run.timeline.done"
     @Environment(\.dismiss) private var dismiss
     @State private var showsMore = false
+    @State private var showsMetrics = false
+    @State private var exportFile: RunUsageLogFile?
+    @State private var exportStatus: AppText?
 
     private var copy: RunTimelineCopy { RunTimelineCopy(localizer: localizer) }
 
@@ -57,6 +97,7 @@ struct RunTimelineView: View {
                 Text(verbatim: record.goal)
                     .font(.headline)
                     .accessibilityIdentifier("run.timeline.goal")
+                metricsRows(record)
                 if let limit = copy.stepLimit(record) {
                     valueRow(localizer.text(.runTimelineStepLimit), limit, identifier: "run.timeline.stepLimit")
                 }
@@ -64,9 +105,11 @@ struct RunTimelineView: View {
                          running ? localizer.text(.runTimelineRunning) : copy.outcome(record),
                          tint: !running && record.outcome == .succeeded ? .green : .secondary,
                          identifier: "run.timeline.outcome")
-                if !running, let duration = copy.duration(record) {
+                // The summary line already says how long it took.
+                if !running, copy.summaryLine(record) == nil, let duration = copy.duration(record) {
                     valueRow(localizer.text(.runTimelineDuration), duration, identifier: "run.timeline.duration")
                 }
+                exportRows(record)
                 Button { showsMore.toggle() } label: {
                     HStack {
                         Text(verbatim: localizer.text(.runTimelineMore)).foregroundStyle(.primary)
@@ -97,6 +140,70 @@ struct RunTimelineView: View {
             }
         }
         .accessibilityIdentifier(listIdentifier)
+        .sheet(item: $exportFile, onDismiss: { if let file = exportFile { Self.discard(file) } }) { file in
+            DocumentSavePicker(url: file.url) { saved in
+                // Play: a toast when saved; nothing when the person backs out.
+                if saved { exportStatus = .runTimelineExported }
+                Self.discard(file)
+                exportFile = nil
+            }
+        }
+    }
+
+    /// Play RunMetricsSummary: one line, tap for the details (only once the turn has ended on iOS).
+    @ViewBuilder private func metricsRows(_ record: RunTimelineRecord) -> some View {
+        if !running, let summary = copy.summaryLine(record) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: summary).font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("run.timeline.summary")
+                Button { showsMetrics.toggle() } label: {
+                    Text(verbatim: showsMetrics ? localizer.text(.runTimelineCollapse)
+                                                : localizer.text(.runTimelineSummaryWhereTime))
+                        .font(.caption2).foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("run.timeline.metrics")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if showsMetrics {
+                ForEach(Array(copy.breakdown(record).enumerated()), id: \.offset) { index, row in
+                    valueRow(row.label, row.value, identifier: "run.timeline.metrics.\(index)")
+                }
+            }
+        }
+    }
+
+    /// Play's 匯出用量記錄 row, once the turn has ended, and how the last export went.
+    @ViewBuilder private func exportRows(_ record: RunTimelineRecord) -> some View {
+        if !running, record.endedAt != nil {
+            Button { export(record) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: localizer.text(.runTimelineExport)).foregroundStyle(.primary)
+                        Text(verbatim: localizer.text(.runTimelineExportHint)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityIdentifier("run.timeline.export")
+            if let exportStatus {
+                Text(verbatim: localizer.text(exportStatus))
+                    .font(.footnote).foregroundStyle(exportStatus == .runTimelineExported ? Color.secondary : Color.red)
+                    .accessibilityIdentifier("run.timeline.exportStatus")
+            }
+        }
+    }
+
+    /// Play's 匯出用量記錄: the usage log as mika-usage-<run>.jsonl, saved where the person picks.
+    private func export(_ record: RunTimelineRecord) {
+        exportStatus = nil
+        do { exportFile = try RunUsageLogFile.write(record) } catch { exportStatus = .runTimelineExportFailed }
+    }
+
+    private static func discard(_ file: RunUsageLogFile) {
+        try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
     }
 
     private func valueRow(_ title: String, _ value: String, tint: Color = .secondary, identifier: String) -> some View {
@@ -333,6 +440,57 @@ struct RunTimelineCopy {
             : localizer.text(.runTimelineDurationMinutesSeconds(minutes: seconds / 60, seconds: seconds % 60))
     }
 
+    /// Play RunMetricsSummary's line: 共 time · 和模型來回 N 次 · tokens. iOS has no 第一次回報 (it is not measured),
+    /// so that part is left out as Play leaves it out when a run has none. Nil until the turn ended with its usage.
+    func summaryLine(_ record: RunTimelineRecord) -> String? {
+        guard let usage = record.usage, let end = record.endedAt else { return nil }
+        let total = Int64(RunTimelineDraft.milliseconds(from: record.startedAt, to: end))
+        return [localizer.text(.runTimelineSummaryTotal(time: metricsDuration(total))),
+                localizer.text(.runTimelineSummaryRoundTrips(count: record.modelCalls)),
+                localizer.text(.usageTokenAmount(amount: tokens(Self.add(usage.inputTokens, usage.outputTokens))))]
+            .joined(separator: " · ")
+    }
+
+    /// Play RunMetricsCopy.breakdown, the rows iOS has data for: tokens in, out and from the cache, replies without a
+    /// report, and the steps. The time split (模型思考, 讀取螢幕, 操作, 其他) needs every model reply's time, which iOS
+    /// does not measure for the chat reply itself, so it is not shown.
+    func breakdown(_ record: RunTimelineRecord) -> [(label: String, value: String)] {
+        guard let usage = record.usage else { return [] }
+        var rows: [(label: String, value: String)] = [
+            (localizer.text(.runTimelineMetricsInputTokens), tokens(usage.inputTokens)),
+            (localizer.text(.runTimelineMetricsOutputTokens), tokens(usage.outputTokens)),
+            (localizer.text(.runTimelineMetricsCachedTokens), tokens(usage.cachedTokens)),
+        ]
+        if usage.unreported > 0 {
+            rows.append((localizer.text(.runTimelineMetricsNoUsage), localizer.text(.runTimelineTimes(count: usage.unreported))))
+        }
+        rows.append((localizer.text(.runTimelineMetricsSteps), localizer.text(.chatStepsCount(count: record.steps.count))))
+        return rows
+    }
+
+    /// Play RunMetricsCopy.duration: to a tenth of a second under a minute (「3.2 秒」「45 秒」), then 「2 分 13 秒」, and
+    /// 「1 小時 5 分」 from an hour.
+    func metricsDuration(_ milliseconds: Int64) -> String {
+        let t = max(0, milliseconds)
+        if t < 59_950 {
+            let tenths = Int64((Double(t) / 100).rounded())
+            let seconds = tenths % 10 == 0 ? String(tenths / 10)
+                : String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), Double(tenths) / 10)
+            return localizer.text(.runTimelineDurationSecondsDecimal(seconds: seconds))
+        }
+        let s = Int(clamping: Int64((Double(t) / 1000).rounded()))
+        if s < 3_600 { return localizer.text(.runTimelineDurationMinutesSeconds(minutes: s / 60, seconds: s % 60)) }
+        return localizer.text(.runTimelineDurationHoursMinutes(hours: s / 3_600, minutes: s % 3_600 / 60))
+    }
+
+    /// The Token usage page's way of writing a count (「8.6 萬」, 「86K」).
+    func tokens(_ count: Int64) -> String { TokenAmount.text(count, chinese: localizer.language != .english) }
+
+    private static func add(_ a: Int64, _ b: Int64) -> Int64 {
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        return overflow ? .max : sum
+    }
+
     /// Play SourceScreen's heading of an entry: 第 N 步 · place · title.
     func sourceHeading(_ source: RunTimelineRecord.Source) -> String {
         let place = source.site.isEmpty ? (source.url.host ?? source.url.absoluteString) : source.site
@@ -344,5 +502,22 @@ struct RunTimelineCopy {
     /// Play sourceLabel: 來源 · place (no screenshots on iOS).
     func sourceChip(_ summary: RunTimelineSummary) -> String {
         ([localizer.text(.runTimelineSourceTitle), summary.sourcePlace] as [String?]).compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// The usage log written for the save sheet, in a folder of its own that goes when the sheet closes.
+struct RunUsageLogFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+
+    /// Play's file name, mika-usage-<run>.jsonl.
+    static func fileName(_ record: RunTimelineRecord) -> String { "mika-usage-" + record.id.uuidString.lowercased() + ".jsonl" }
+
+    static func write(_ record: RunTimelineRecord) throws -> RunUsageLogFile {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("RunUsageLog-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(fileName(record), isDirectory: false)
+        try Data(record.usageLog().utf8).write(to: url, options: [.atomic])
+        return RunUsageLogFile(url: url)
     }
 }

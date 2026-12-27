@@ -1507,6 +1507,19 @@ enum AppText: Equatable {
     case runTimelineSourceTitle
     case runTimelineSourceNone
     case runTimelineViewSource
+    case runTimelineSummaryTotal(time: String)
+    case runTimelineSummaryRoundTrips(count: Int)
+    case runTimelineSummaryWhereTime
+    case runTimelineDurationHoursMinutes(hours: Int, minutes: Int)
+    case runTimelineMetricsInputTokens
+    case runTimelineMetricsOutputTokens
+    case runTimelineMetricsCachedTokens
+    case runTimelineMetricsNoUsage
+    case runTimelineMetricsSteps
+    case runTimelineExport
+    case runTimelineExportHint
+    case runTimelineExported
+    case runTimelineExportFailed
 
     var key: String {
         switch self {
@@ -3014,6 +3027,19 @@ enum AppText: Equatable {
         case .runTimelineSourceTitle: return "runTimeline.source.title"
         case .runTimelineSourceNone: return "runTimeline.source.none"
         case .runTimelineViewSource: return "runTimeline.viewSource"
+        case .runTimelineSummaryTotal: return "runTimeline.summary.total"
+        case .runTimelineSummaryRoundTrips: return "runTimeline.summary.roundTrips"
+        case .runTimelineSummaryWhereTime: return "runTimeline.summary.whereTime"
+        case .runTimelineDurationHoursMinutes: return "runTimeline.duration.hoursMinutes"
+        case .runTimelineMetricsInputTokens: return "runTimeline.metrics.inputTokens"
+        case .runTimelineMetricsOutputTokens: return "runTimeline.metrics.outputTokens"
+        case .runTimelineMetricsCachedTokens: return "runTimeline.metrics.cachedTokens"
+        case .runTimelineMetricsNoUsage: return "runTimeline.metrics.noUsage"
+        case .runTimelineMetricsSteps: return "runTimeline.metrics.steps"
+        case .runTimelineExport: return "runTimeline.export"
+        case .runTimelineExportHint: return "runTimeline.exportHint"
+        case .runTimelineExported: return "runTimeline.exported"
+        case .runTimelineExportFailed: return "runTimeline.exportFailed"
         }
     }
 
@@ -3200,6 +3226,9 @@ enum AppText: Equatable {
         case .runTimelineDurationSecondsDecimal(let seconds): return [seconds]
         case .runTimelineDurationSeconds(let seconds): return [Int64(seconds)]
         case .runTimelineDurationMinutesSeconds(let minutes, let seconds): return [Int64(minutes), Int64(seconds)]
+        case .runTimelineSummaryTotal(let time): return [time]
+        case .runTimelineSummaryRoundTrips(let count): return [Int64(count)]
+        case .runTimelineDurationHoursMinutes(let hours, let minutes): return [Int64(hours), Int64(minutes)]
         default: return []
         }
     }
@@ -4711,6 +4740,19 @@ enum AppText: Equatable {
         case .runTimelineSourceTitle: return "來源"
         case .runTimelineSourceNone: return "沒有儲存這次答覆的來源"
         case .runTimelineViewSource: return "檢視來源"
+        case .runTimelineSummaryTotal: return "共 %1$@"
+        case .runTimelineSummaryRoundTrips: return "和模型來回 %lld 次"
+        case .runTimelineSummaryWhereTime: return "看時間花在哪"
+        case .runTimelineDurationHoursMinutes: return "%1$lld 小時 %2$lld 分"
+        case .runTimelineMetricsInputTokens: return "輸入 Token"
+        case .runTimelineMetricsOutputTokens: return "輸出 Token"
+        case .runTimelineMetricsCachedTokens: return "快取命中"
+        case .runTimelineMetricsNoUsage: return "沒報用量"
+        case .runTimelineMetricsSteps: return "步數"
+        case .runTimelineExport: return "匯出用量記錄"
+        case .runTimelineExportHint: return "將這次的 Token 用量、快取命中和模型呼叫次數儲存為 JSONL。"
+        case .runTimelineExported: return "已儲存用量記錄"
+        case .runTimelineExportFailed: return "無法匯出用量記錄，請檢查記錄是否仍在、所選位置能否寫入。"
         }
     }
 }

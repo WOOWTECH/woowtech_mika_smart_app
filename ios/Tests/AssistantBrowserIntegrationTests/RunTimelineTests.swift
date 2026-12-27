@@ -144,6 +144,102 @@ import AssistantPersistence
         XCTAssertEqual(english.sourceChip(RunTimelineSummary(record)), "Source · 104.com.tw")
     }
 
+    func testTheRecordWhileTheTurnRuns() {
+        var draft = RunTimelineDraft(goal: "查一下", startedAt: start, stepLimit: nil, model: "  gpt-test  ")
+        XCTAssertEqual(draft.record.model, "gpt-test")
+        let step = MCPConversationStep(proposal: MCPConversationProposal(action: .callTool(name: "lookup", arguments: .null)),
+                                       result: .null, isError: false)
+        draft.toolStarted(at: start)
+        draft.addMCP(step, owner: nil, at: start.addingTimeInterval(0.1))
+        XCTAssertEqual(draft.record.modelCalls, 1, "the reply that gave a command counts while the turn runs")
+        let web = webResult(.succeeded).steps
+        let live = draft.live(webSteps: web)
+        XCTAssertEqual(live.steps.map(\.kind), [.mcpTool, .web, .web, .web], "a web task's steps so far follow")
+        XCTAssertNil(live.outcome)
+        XCTAssertNil(live.endedAt)
+        XCTAssertEqual(draft.record.steps.count, 1, "the live page does not add the web steps to the record")
+        let copy = RunTimelineCopy(localizer: AppLocalizer(language: .traditionalChinese))
+        XCTAssertNil(copy.summaryLine(live), "no 運行小結 before it ends")
+        let ended = draft.finished(id: UUID(), outcome: nil, modelCalls: 3,
+                                   usage: try! ArchivedTurnMetrics(elapsedMilliseconds: 2_000, inputTokens: 1_000), at: start)
+        XCTAssertEqual(ended.modelCalls, 3, "the turn's own tally wins")
+    }
+
+    func testRunSummaryAndUsageLogFromTheTurnsUsage() throws {
+        var draft = RunTimelineDraft(goal: "幫我找職缺", startedAt: start, stepLimit: nil, model: "gpt-test")
+        draft.addWeb(webResult(.succeeded))
+        let usage = try ArchivedTurnMetrics(elapsedMilliseconds: 133_000, inputTokens: 80_000, outputTokens: 6_000,
+                                            cachedTokens: 12_000, replies: 14, unreported: 1)
+        let record = draft.finished(id: UUID(), outcome: nil, modelCalls: 14, usage: usage, at: start.addingTimeInterval(133))
+        XCTAssertEqual(record.usage, .init(inputTokens: 80_000, outputTokens: 6_000, cachedTokens: 12_000, unreported: 1))
+
+        let copy = RunTimelineCopy(localizer: AppLocalizer(language: .traditionalChinese))
+        XCTAssertEqual(copy.summaryLine(record), "共 2 分 13 秒 · 和模型來回 14 次 · 8.6 萬 Token", "Play's line, no 第一次回報")
+        let rows = copy.breakdown(record)
+        XCTAssertEqual(rows.map { $0.label }, ["輸入 Token", "輸出 Token", "快取命中", "沒報用量", "步數"])
+        XCTAssertEqual(rows.map { $0.value }, ["8 萬", "6000", "1.2 萬", "1 次", "3 步"])
+        XCTAssertEqual(copy.metricsDuration(3_240), "3.2 秒")
+        XCTAssertEqual(copy.metricsDuration(45_000), "45 秒")
+        XCTAssertEqual(copy.metricsDuration(59_960), "1 分 0 秒")
+        XCTAssertEqual(copy.metricsDuration(3_900_000), "1 小時 5 分")
+        let english = RunTimelineCopy(localizer: AppLocalizer(language: .english))
+        XCTAssertEqual(english.summaryLine(record), "2 min 13 s total · 14 model round trips · 86K Token")
+
+        let lines = record.usageLog().split(separator: "\n").map(String.init)
+        let started = Int64((start.timeIntervalSince1970 * 1000).rounded()), ended = started + 133_000
+        XCTAssertEqual(lines, [
+            #"{"type":"task_started","atMs":\#(started),"model":"gpt-test"}"#,
+            #"{"type":"model_calls","atMs":\#(ended),"calls":14,"unreported":1,"inputTokens":80000,"cachedTokens":12000,"outputTokens":6000}"#,
+            #"{"type":"task_ended","atMs":\#(ended),"outcome":"succeeded"}"#,
+        ])
+        for line in lines { XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(line.utf8))) }
+        XCTAssertEqual(RunUsageLogFile.fileName(record), "mika-usage-" + record.id.uuidString.lowercased() + ".jsonl")
+        let file = try RunUsageLogFile.write(record)
+        defer { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
+        XCTAssertEqual(try String(contentsOf: file.url, encoding: .utf8), record.usageLog())
+
+        // A record kept before usage was saved: the time row instead of the line, and a log without the tokens.
+        let old = RunTimelineDraft(goal: "舊的", startedAt: start, stepLimit: nil)
+            .finished(id: UUID(), outcome: .cancelled, modelCalls: nil, at: start.addingTimeInterval(1))
+        XCTAssertNil(copy.summaryLine(old))
+        XCTAssertEqual(copy.breakdown(old).count, 0)
+        XCTAssertEqual(old.usageLog().split(separator: "\n").count, 2)
+        XCTAssertTrue(old.usageLog().contains(#""outcome":"cancelled""#))
+        XCTAssertFalse(old.usageLog().contains("model"), "no model, no model_calls")
+    }
+
+    func testBranchesOpenTheRecordOfTheAnswerTheyCopy() throws {
+        let store = RunTimelineStore(root: folder, keep: 2)
+        let first = RunTimelineDraft(goal: "第一個", startedAt: start, stepLimit: nil)
+            .finished(id: UUID(), outcome: nil, modelCalls: 1, at: start.addingTimeInterval(1))
+        try store.save(first)
+        let branch = UUID(), again = UUID(), unrelated = UUID()
+        var index = store.link([(source: first.id, copy: branch), (source: unrelated, copy: UUID())])
+        XCTAssertEqual(Set(index.keys), [first.id, branch])
+        XCTAssertEqual(store.load(branch), store.load(first.id), "the branch opens the same record")
+        index = store.link([(source: branch, copy: again)])
+        XCTAssertEqual(Set(index.keys), [first.id, branch, again], "a branch of a branch too")
+        XCTAssertEqual(store.all().count, 1, "linked, not copied")
+
+        index = store.delete([first.id])
+        XCTAssertEqual(Set(index.keys), [branch, again], "the record stays while a branch opens it")
+        XCTAssertEqual(store.load(again)?.goal, "第一個")
+        XCTAssertNil(store.load(first.id))
+        index = store.delete([branch, again])
+        XCTAssertTrue(index.isEmpty)
+        XCTAssertTrue(store.all().isEmpty)
+
+        // It counts once toward the latest records.
+        let a = RunTimelineDraft(goal: "a", startedAt: start, stepLimit: nil).finished(id: UUID(), outcome: nil, modelCalls: 1)
+        try store.save(a)
+        store.link([(source: a.id, copy: UUID())])
+        let b = RunTimelineDraft(goal: "b", startedAt: start.addingTimeInterval(1), stepLimit: nil)
+            .finished(id: UUID(), outcome: nil, modelCalls: 1)
+        try store.save(b)
+        XCTAssertEqual(store.all().count, 2)
+        XCTAssertNotNil(store.load(a.id))
+    }
+
     func testRecordsSurviveEncoding() throws {
         var draft = RunTimelineDraft(goal: String(repeating: "長", count: 2_500), startedAt: start, stepLimit: nil)
         draft.addWeb(webResult(.succeeded))

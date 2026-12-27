@@ -1483,3 +1483,15 @@
 "runTimeline.source.title" = "來源";
 "runTimeline.source.none" = "沒有儲存這次答覆的來源";
 "runTimeline.viewSource" = "檢視來源";
+"runTimeline.summary.total" = "共 %1$@";
+"runTimeline.summary.whereTime" = "看時間花在哪";
+"runTimeline.duration.hoursMinutes" = "%1$lld 小時 %2$lld 分";
+"runTimeline.metrics.inputTokens" = "輸入 Token";
+"runTimeline.metrics.outputTokens" = "輸出 Token";
+"runTimeline.metrics.cachedTokens" = "快取命中";
+"runTimeline.metrics.noUsage" = "沒報用量";
+"runTimeline.metrics.steps" = "步數";
+"runTimeline.export" = "匯出用量記錄";
+"runTimeline.exportHint" = "將這次的 Token 用量、快取命中和模型呼叫次數儲存為 JSONL。";
+"runTimeline.exported" = "已儲存用量記錄";
+"runTimeline.exportFailed" = "無法匯出用量記錄，請檢查記錄是否仍在、所選位置能否寫入。";

@@ -51,6 +51,30 @@ final class ChatFollowUpUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["chat.message.2.user"].firstMatch.exists)
     }
 
+    /// Play opens the run while it goes (SiteChatWorkBlock, D10): 查看執行過程 under a running plain chat turn shows the
+    /// 執行過程 page 進行中; after 停止 the link under the ended turn opens its saved record as 已取消.
+    func testTraceOpensWhileAReplyRuns() {
+        launch()
+        send("[fixture:wait]")
+        let live = app.buttons["chat.working.trace"].firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 10), "查看執行過程 while the turn runs")
+        XCTAssertEqual(live.label, "查看執行過程")
+        live.tap()
+        expect(app.staticTexts["run.timeline.goal"].firstMatch, labelContains: "[fixture:wait]", timeout: 5)
+        XCTAssertEqual(app.staticTexts["run.timeline.outcome"].firstMatch.label, "進行中")
+        XCTAssertFalse(app.staticTexts["run.timeline.duration"].firstMatch.exists, "no 用時 before it ends")
+        XCTAssertFalse(app.buttons["run.timeline.export"].firstMatch.exists)
+        tap("run.timeline.done")
+        tap("chat.cancel")
+        let trace = app.buttons["chat.message.1.trace"].firstMatch
+        XCTAssertTrue(trace.waitForExistence(timeout: 15), "the ended turn keeps its record")
+        XCTAssertFalse(app.buttons["chat.working.trace"].firstMatch.exists)
+        trace.tap()
+        expect(app.staticTexts["run.timeline.outcome"].firstMatch, labelContains: "已取消", timeout: 5)
+        XCTAssertTrue(app.buttons["run.timeline.export"].firstMatch.exists, "匯出用量記錄 once it ended")
+        tap("run.timeline.done")
+    }
+
     private func launch() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-WoowSkipOnboarding",
                                "-UITestMode", "-UITestNamespace", namespace, "-UITestTranscriptFixture", "-UITestResetStorage"]

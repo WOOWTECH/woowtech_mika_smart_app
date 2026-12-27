@@ -1716,6 +1716,16 @@ private struct ChatView: View {
             ChatWorkingRow(started: started, label: localizer.text(workingLabel),
                            tint: palette.accent,
                            ink: palette.ink, secondary: palette.secondaryInk)
+            #if WOOWTECHBOT
+            // Play SiteChatWorkBlock: 查看執行過程 under the working row while the turn runs (chat and MCP steps too); a
+            // web task's card has its own 檢視過程.
+            if let run = session.runDraft?.record.id {
+                RunTimelineTraceLink(localizer: localizer, tint: palette.accent) { runRoute = .live(run) }
+                    .padding(.leading, 30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("chat.working.trace")
+            }
+            #endif
         }
         if let task = session.webTask {
             ChatWebTaskCard(task: task, localizer: localizer, colors: webTaskColors, onStop: { session.cancel() })
@@ -2292,6 +2302,7 @@ private struct ChatView: View {
                 switch route {
                 case .timeline(let id): RunTimelineView(record: session.runTimelineStore.load(id), localizer: localizer)
                 case .sources(let id): RunSourceView(record: session.runTimelineStore.load(id), localizer: localizer)
+                case .live(let id): RunTimelineLiveView(session: session, id: id, localizer: localizer)
                 }
             }
             // App Review 5.1.2(i): a main model set up before the consent existed asks before the first send.

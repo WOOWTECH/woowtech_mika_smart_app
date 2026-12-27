@@ -40,7 +40,13 @@ final class ChatWebTaskUITests: XCTestCase {
         XCTAssertTrue(goal.waitForExistence(timeout: 5))
         XCTAssertTrue(goal.label.contains("104"), goal.label)
         XCTAssertEqual(app.staticTexts["run.timeline.outcome"].firstMatch.label, "辦成了")
-        XCTAssertTrue(app.staticTexts["run.timeline.duration"].firstMatch.exists, "用時 once it ended")
+        // Play's 運行小結 says how long it took (共 …), so there is no separate 用時 row; 匯出用量記錄 once it ended.
+        let summary = app.staticTexts["run.timeline.summary"].firstMatch
+        XCTAssertTrue(summary.exists && summary.label.hasPrefix("共 ") && summary.label.contains("和模型來回"), summary.label)
+        XCTAssertFalse(app.staticTexts["run.timeline.duration"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["run.timeline.export"].firstMatch.exists)
+        app.buttons["run.timeline.metrics"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["run.timeline.metrics.0"].firstMatch.waitForExistence(timeout: 5), "輸入 Token and the rest")
         XCTAssertTrue(app.staticTexts["run.timeline.step.1"].firstMatch.exists)
         XCTAssertTrue(app.staticTexts["run.timeline.step.1.timing"].firstMatch.exists)
         app.buttons["run.timeline.done"].tap()
@@ -67,6 +73,8 @@ final class ChatWebTaskUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["run.timeline.goal"].firstMatch.label.contains("web-stop"), "the user's words head the page")
         XCTAssertEqual(app.staticTexts["run.timeline.outcome"].firstMatch.label, "進行中")
         XCTAssertFalse(app.staticTexts["run.timeline.duration"].firstMatch.exists, "no 用時 before it ends")
+        XCTAssertFalse(app.staticTexts["run.timeline.summary"].firstMatch.exists, "no 運行小結 before it ends")
+        XCTAssertFalse(app.buttons["run.timeline.export"].firstMatch.exists, "nothing to export before it ends")
         app.buttons["chat.web.process.done"].tap()
         app.buttons["chat.web.stop"].tap()
         XCTAssertTrue(app.staticTexts["chat.message.1.assistant"].firstMatch.waitForExistence(timeout: 30))

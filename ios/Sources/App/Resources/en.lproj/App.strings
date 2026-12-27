@@ -1483,3 +1483,15 @@
 "runTimeline.source.title" = "Source";
 "runTimeline.source.none" = "No source was saved for this answer";
 "runTimeline.viewSource" = "View source";
+"runTimeline.summary.total" = "%1$@ total";
+"runTimeline.summary.whereTime" = "See where the time went";
+"runTimeline.duration.hoursMinutes" = "%1$lld h %2$lld min";
+"runTimeline.metrics.inputTokens" = "Input tokens";
+"runTimeline.metrics.outputTokens" = "Output tokens";
+"runTimeline.metrics.cachedTokens" = "Cache hits";
+"runTimeline.metrics.noUsage" = "No usage reported";
+"runTimeline.metrics.steps" = "Steps";
+"runTimeline.export" = "Export usage records";
+"runTimeline.exportHint" = "Save this run’s token usage, cache hits and model calls as JSONL.";
+"runTimeline.exported" = "Usage records saved";
+"runTimeline.exportFailed" = "Couldn’t export the usage records. Check that the record is available and the destination is writable.";
