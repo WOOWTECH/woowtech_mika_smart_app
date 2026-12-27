@@ -82,14 +82,15 @@
 ```
 NSExtensionPointIdentifier = com.apple.share-services
 NSExtensionPrincipalClass  = $(PRODUCT_MODULE_NAME).ShareViewController
-NSExtensionActivationRule:
-  NSExtensionActivationSupportsText = YES
-  NSExtensionActivationSupportsWebURLWithMaxCount = 1
-  NSExtensionActivationSupportsImageWithMaxCount = 9
-  NSExtensionActivationSupportsMovieWithMaxCount = 9
-  NSExtensionActivationSupportsFileWithMaxCount = 9
+NSExtensionAttributes:
+  NSExtensionActivationRule:
+    NSExtensionActivationSupportsText = YES
+    NSExtensionActivationSupportsWebURLWithMaxCount = 1
+    NSExtensionActivationSupportsImageWithMaxCount = 9
+    NSExtensionActivationSupportsMovieWithMaxCount = 9
+    NSExtensionActivationSupportsFileWithMaxCount = 9
 ```
-合計最多 9 項，由擴充元件的程式再擋一次。
+合計最多 9 項，由擴充元件的程式再擋一次。規則放在 `NSExtension` › `NSExtensionAttributes` 底下（調查原稿寫成直接放在 NSExtension 底下，骨架照 Apple 慣用的位置放）。
 
 ### 和 12/25 第 4 題的衝突：分兩階段
 擴充元件只要包進 App，系統分享面板就會出現它，沒辦法在執行時關掉。所以：
@@ -105,12 +106,12 @@ NSExtensionActivationRule:
 | 檔案 | 內容 |
 |---|---|
 | `ios/project-share-preview.yml` | include project.yml；加 AssistantShareExtension target；加進 WoowAssistant 的依賴；App 改用 SharePreview 的 entitlements；`SUPPORTED_PLATFORMS: iphonesimulator`；`WOOW_SHARE_APP_GROUP` |
-| `ios/Sources/ShareExtension/ShareViewController.swift` | 擴充元件主類別：讀 inputItems → 交給 ShareItemLoader → 用 ShareInbox 寫入 → 顯示 SwiftUI 確認畫面 → completeRequest／cancelRequest |
-| `ios/Sources/ShareExtension/ShareItemLoader.swift` | 依類型讀文字、網址、圖片、影片、一般檔案；檔案在 callback 裡複製；檢查單檔 200 MB、剩餘空間 500 MB、最多 9 項；記錄拒收原因 |
+| `ios/Sources/ShareExtension/ShareViewController.swift` | 擴充元件主類別：清過期項目 → 讀 inputItems → ShareItemLoader 寫進 incoming → 顯示 SwiftUI 確認畫面 → 按「完成」才 commit 到 pending 並 completeRequest；按「取消」刪掉 incoming 並 cancelRequest |
+| `ios/Sources/ShareExtension/ShareItemLoader.swift` | 依類型讀網址（只收 http／https）、資料檔（圖片、影片、文件）、純文字；檔案在 callback 裡複製；檢查單檔 200 MB、剩餘空間 500 MB＋檔案大小、最多 9 項；記錄拒收原因（太大、太多、空間不足、讀不到、不支援）。文字長度沒設上限（Play 也沒查到） |
 | `ios/Sources/ShareExtension/ShareConfirmView.swift` | 小確認畫面（收到幾個、哪些被拒收、「完成」「取消」），中英文用 `Localizable.strings` |
-| `ios/Sources/ShareExtension/ShareInbox.swift` | 收件匣格式與存放：寫入 incoming、最後寫清單再改名到 pending；讀 pending、刪除、清過期；不用 UserDefaults。之後主 App 要讀時，再搬到兩邊共用的位置（見下） |
+| `ios/Sources/ShareExtension/ShareInbox.swift` | 收件匣格式（ShareInboxManifest：texts、urls、files、rejected）與存放：寫入 incoming、最後寫清單再改名到 pending；讀 pending、刪除、清過期；不用 UserDefaults。之後主 App 要讀時，再搬到兩邊共用的位置（見下） |
 | `ios/Sources/ShareExtension/PrivacyInfo.xcprivacy` | FileTimestamp C617.1、DiskSpace E174.1，不追蹤、不蒐集 |
-| `ios/Sources/ShareExtension/{en,zh-Hant}.lproj/Localizable.strings` | 確認畫面的字串 |
+| `ios/Sources/ShareExtension/{en,zh-Hant,zh-Hans}.lproj/Localizable.strings`、`InfoPlist.strings` | 確認畫面的字串和分享面板上的名稱（英文 woowtech agent、中文 渥屋助理；簡中照 owner 11/13 用繁中） |
 | `ios/Configuration/ShareExtension/Info.plist` | 見 (c)；版號用 $(MARKETING_VERSION)、$(CURRENT_PROJECT_VERSION) 跟 App 一樣；`WoowShareAppGroup` |
 | `ios/Configuration/ShareExtension.entitlements` | 只放 application-groups |
 | `ios/Configuration/WoowAssistant-SharePreview.entitlements` | 現有 App entitlements 再加 application-groups |

@@ -1,0 +1,37 @@
+# Share-in stage A (12/27): simulator preview only; release/device builds must not select it.
+# Play has no share-in yet, so the App Store app (project.yml) does not embed the extension (owner 12/25, iOS question 4).
+# Design and the stage B checklist: docs/play-parity-20261227/signing-and-share-extension.md.
+# Not generated or built yet: this Mac has no xcodegen and may not build (12/27).
+# XcodeGen merges includes additively: dictionaries merge, arrays append, other values are replaced.
+include:
+  - project.yml
+
+# Defense in depth only: command-line build settings can override this value.
+settings:
+  base:
+    SUPPORTED_PLATFORMS: iphonesimulator
+    # The group must be registered by the owner before any device build (stage B). No team ID is written here.
+    WOOW_SHARE_APP_GROUP: group.io.woowtech.assistant
+
+targets:
+  WoowAssistant:
+    dependencies:
+      - target: AssistantShareExtension
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Configuration/WoowAssistant-SharePreview.entitlements
+
+  # Copies what another app shares into the app group's ShareInbox; the app picks a destination later.
+  # Self-contained: it links none of the app's frameworks.
+  AssistantShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Sources/ShareExtension]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.woowtech.assistant.ShareExtension
+        INFOPLIST_FILE: Configuration/ShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Configuration/ShareExtension.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        APPLICATION_EXTENSION_API_ONLY: YES

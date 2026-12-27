@@ -1,0 +1,14 @@
+/* Share extension (stage A, simulator preview only). */
+"share.title" = "woowtech agent";
+"share.cancel" = "Cancel";
+"share.done" = "Done";
+"share.received %lld" = "%lld item(s) received";
+"share.hint" = "Tap Done to keep them, then open woowtech agent to choose where to send them.";
+"share.empty" = "Nothing here could be kept.";
+"share.failed" = "This could not be saved. Please try again.";
+"share.rejected" = "Not kept";
+"share.reason.tooLarge" = "Larger than 200 MB";
+"share.reason.tooMany" = "More than 9 items";
+"share.reason.lowDiskSpace" = "Not enough storage";
+"share.reason.unreadable" = "Could not be read";
+"share.reason.unsupported" = "This kind of item is not supported";

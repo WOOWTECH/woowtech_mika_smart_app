@@ -1,0 +1,15 @@
+/* No Simplified Chinese interface (owner, 2026-11-13: 簡中用繁中): keep identical to zh-Hant.lproj. */
+/* 分享擴充元件（A 階段，只給模擬器預覽）。 */
+"share.title" = "渥屋助理";
+"share.cancel" = "取消";
+"share.done" = "完成";
+"share.received %lld" = "已收到 %lld 項";
+"share.hint" = "按「完成」保留，再打開渥屋助理選擇要送給誰。";
+"share.empty" = "沒有可以保留的內容。";
+"share.failed" = "沒辦法儲存，請再試一次。";
+"share.rejected" = "沒有保留";
+"share.reason.tooLarge" = "超過 200 MB";
+"share.reason.tooMany" = "超過 9 項";
+"share.reason.lowDiskSpace" = "儲存空間不足";
+"share.reason.unreadable" = "讀不到內容";
+"share.reason.unsupported" = "不支援這種內容";

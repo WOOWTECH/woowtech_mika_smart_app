@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <!-- Share extension, stage A (simulator preview only: project-share-preview.yml). Not in the App Store app until
+         Play has share-in (owner 12/25, iOS question 4). Version numbers follow the app (release_ios.py:225-232). -->
+    <key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
+    <key>CFBundleDisplayName</key><string>渥屋助理</string>
+    <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+    <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+    <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>NSExtension</key><dict>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+        <key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
+        <!-- A dictionary rule, never TRUEPREDICATE. At most 9 items in all; the extension enforces the total. -->
+        <key>NSExtensionAttributes</key><dict>
+            <key>NSExtensionActivationRule</key><dict>
+                <key>NSExtensionActivationSupportsText</key><true/>
+                <key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer>
+                <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>9</integer>
+                <key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>9</integer>
+                <key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>9</integer>
+            </dict>
+        </dict>
+    </dict>
+    <!-- The app group holding ShareInbox (ShareInbox.shared). -->
+    <key>WoowShareAppGroup</key><string>$(WOOW_SHARE_APP_GROUP)</string>
+</dict></plist>
