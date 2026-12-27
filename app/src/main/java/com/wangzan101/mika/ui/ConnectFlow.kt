@@ -122,22 +122,50 @@ object ConnectFlow {
         else -> null
     }
 
+    /**
+     * 金鑰裡有放不進 HTTP 標頭的字元時的錯誤型別名（12/27 BadKey 對應修正）。這兩個型別是上游第一批
+     * （claude/upstream-fixes-batch1-1227，上游 fa7375bcb）才加的：`ModelError.IllegalHeader`、`ListFailure.IllegalKey`。
+     * 這條分支單獨時還沒有它們，不能直接寫 `is ModelError.IllegalHeader`（編不過），所以用名字認；兩條合併後
+     * 可以改成直接比對型別，ConnectFlowTest 的 upstreamKeyCharErrors* 兩個測試照樣守著。
+     * 沒有對應時它們會掉進 `else` 變成「其他錯誤」，使用者看不出是金鑰貼錯。
+     */
+    private const val ILLEGAL_HEADER_ERROR = "IllegalHeader"
+    private const val ILLEGAL_KEY_LIST_FAILURE = "IllegalKey"
+
     /** 試調用出錯的白話分類。 */
-    fun failureOf(e: ModelError): ConnectFailure = when (e) {
-        is ModelError.Auth, is ModelError.SignInExpired -> ConnectFailure.BadKey
-        is ModelError.QuotaExceeded, is ModelError.ModelNotAvailable, is ModelError.ModelNotFound, is ModelError.ToolsUnsupported,
-        is ModelError.AccountPlanNotAllowed, is ModelError.ChatGptNotEligible, is ModelError.ChatGptLimitReached -> ConnectFailure.NotAllowed
-        is ModelError.Network, is ModelError.Proxy -> ConnectFailure.Unreachable
+    fun failureOf(e: ModelError): ConnectFailure = when {
+        e is ModelError.Auth || e is ModelError.SignInExpired -> ConnectFailure.BadKey
+        e.javaClass.simpleName == ILLEGAL_HEADER_ERROR -> ConnectFailure.BadKey
+        e is ModelError.QuotaExceeded || e is ModelError.ModelNotAvailable || e is ModelError.ModelNotFound ||
+            e is ModelError.ToolsUnsupported || e is ModelError.AccountPlanNotAllowed || e is ModelError.ChatGptNotEligible ||
+            e is ModelError.ChatGptLimitReached -> ConnectFailure.NotAllowed
+        e is ModelError.Network || e is ModelError.Proxy -> ConnectFailure.Unreachable
         else -> ConnectFailure.Other
     }
 
     /** 列模型出錯的白話分類。 */
-    fun failureOf(r: ListFailure): ConnectFailure = when (r) {
-        ListFailure.Auth -> ConnectFailure.BadKey
-        ListFailure.Quota -> ConnectFailure.NotAllowed
-        ListFailure.Network, ListFailure.ProxyUnreachable, ListFailure.ProxyAuth, ListFailure.BadUrl -> ConnectFailure.Unreachable
+    fun failureOf(r: ListFailure): ConnectFailure = when {
+        r == ListFailure.Auth || r.name == ILLEGAL_KEY_LIST_FAILURE -> ConnectFailure.BadKey
+        r == ListFailure.Quota -> ConnectFailure.NotAllowed
+        r == ListFailure.Network || r == ListFailure.ProxyUnreachable || r == ListFailure.ProxyAuth ||
+            r == ListFailure.BadUrl -> ConnectFailure.Unreachable
         else -> ConnectFailure.Other
     }
+
+    /**
+     * 金鑰 [key] 有放不進 HTTP 標頭的字元（換行、其他控制字元、非 ASCII，如中文、全形符號、表情）。
+     * 規則和 OkHttp 4.12 的 `Headers.checkValue` 一樣：只收制表符和 U+0020..U+007E（上游第一批的 `ApiKeyText.isHeaderLegal` 同規則）。
+     * 查的是要拿去發請求的那段（呼叫方已經 trim 過，首尾的換行不算）。
+     */
+    fun keyHasIllegalChars(key: String?): Boolean = key != null && key.any { c -> c != '\t' && c.code !in 0x20..0x7E }
+
+    /**
+     * 表單測試失敗時再看一次金鑰本身：金鑰放不進標頭，請求根本發不出去，不管錯誤被包成什麼型別
+     * （這條分支單獨時 OkHttp 的 IllegalArgumentException 會被試調用包成 BadResponse；合併上游後是 IllegalHeader／IllegalKey），
+     * 都說「金鑰有誤」。金鑰沒問題時照原本的分類。
+     */
+    fun failureFor(failure: ConnectFailure, key: String?): ConnectFailure =
+        if (keyHasIllegalChars(key)) ConnectFailure.BadKey else failure
 
     /**
      * 對話裡「還不能開始任務」那張卡：只缺 AI 時按鈕改成「連接 AI」，直接開第 1 頁，不經過設定首頁。

@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** WOOWTECH fork (model onboarding 12/27): 「連接 AI」流程裡的純函式(settings-audit-20261227 §5.3)。未執行過,見 model-onboarding-1227.md。 */
@@ -128,6 +129,57 @@ class ConnectFlowTest {
         assertEquals(ConnectFailure.Unreachable, ConnectFlow.failureOf(ListFailure.BadUrl))
         assertEquals(ConnectFailure.Other, ConnectFlow.failureOf(ListFailure.Server))
         assertEquals(ConnectFailure.Other, ConnectFlow.failureOf(ListFailure.BadResponse))
+    }
+
+    /** 12/27 BadKey 對應修正: 金鑰有換行、控制字元或非 ASCII,請求發不出去,不管錯誤被包成什麼都說「金鑰有誤」。 */
+    @Test fun keyWithIllegalCharsIsABadKey() {
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureFor(ConnectFailure.Other, "sk-abc\ndef"))
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureFor(ConnectFailure.Other, "sk-abc\rdef"))
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureFor(ConnectFailure.Unreachable, "sk-金鑰"))
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureFor(ConnectFailure.Other, "sk-abc\uFF0D123"))
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureFor(ConnectFailure.NotAllowed, "sk-\u0001"))
+        // 這條分支單獨時: OkHttp 的 IllegalArgumentException 被試調用包成 BadResponse(見 ProviderStore.probe)
+        val wrapped = ModelError.BadResponse("Unexpected char", IllegalArgumentException("Unexpected char"))
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureFor(ConnectFlow.failureOf(wrapped), "sk-abc\ndef"))
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureFor(ConnectFlow.failureOf(ListFailure.Network), "sk-金鑰"))
+        assertTrue(ConnectFlow.keyHasIllegalChars("a\nb"))
+        assertTrue(ConnectFlow.keyHasIllegalChars("\u00E9"))
+    }
+
+    /** 金鑰沒問題時照原本的分類: 一般網路失敗仍是「連不上」,其他照舊。制表符和一般空格 OkHttp 收,不算壞金鑰。 */
+    @Test fun legalKeyKeepsTheOriginalFailure() {
+        assertEquals(ConnectFailure.Unreachable, ConnectFlow.failureFor(ConnectFlow.failureOf(ModelError.Network()), "sk-abc123"))
+        assertEquals(ConnectFailure.Unreachable, ConnectFlow.failureFor(ConnectFlow.failureOf(ListFailure.Network), "sk-abc123"))
+        assertEquals(ConnectFailure.Unreachable, ConnectFlow.failureFor(ConnectFailure.Unreachable, "sk-abc\t123"))
+        assertEquals(ConnectFailure.NotAllowed, ConnectFlow.failureFor(ConnectFailure.NotAllowed, "sk abc ~123"))
+        assertEquals(ConnectFailure.Other, ConnectFlow.failureFor(ConnectFailure.Other, "sk-abc123"))
+        // 自己架的服務可以不填金鑰
+        assertEquals(ConnectFailure.Unreachable, ConnectFlow.failureFor(ConnectFailure.Unreachable, ""))
+        assertEquals(ConnectFailure.Unreachable, ConnectFlow.failureFor(ConnectFailure.Unreachable, null))
+        assertFalse(ConnectFlow.keyHasIllegalChars("sk-proj-AbC_123.xyz"))
+        assertFalse(ConnectFlow.keyHasIllegalChars(null))
+    }
+
+    /**
+     * 上游第一批的 `ListFailure.IllegalKey` 要算「金鑰有誤」。這條分支單獨時還沒有這個值(迴圈是空的);
+     * 和 claude/upstream-fixes-batch1-1227 合併後就真的檢查到。
+     */
+    @Test fun upstreamKeyCharErrorsListFailure() {
+        ListFailure.entries.filter { it.name == "IllegalKey" }.forEach { assertEquals(it.name, ConnectFailure.BadKey, ConnectFlow.failureOf(it)) }
+        // 其他列表失敗不受名字比對影響
+        assertEquals(ConnectFailure.Unreachable, ConnectFlow.failureOf(ListFailure.Network))
+        assertEquals(ConnectFailure.Other, ConnectFlow.failureOf(ListFailure.Server))
+    }
+
+    /**
+     * 上游第一批的 `ModelError.IllegalHeader` 要算「金鑰有誤」。這條分支單獨時還沒有這個類別(跳過);
+     * 和 claude/upstream-fixes-batch1-1227 合併後用反射建一個來檢查,不必改測試。
+     */
+    @Test fun upstreamKeyCharErrorsModelError() {
+        val cls = runCatching { Class.forName("com.wangzan101.mika.core.model.ModelError\$IllegalHeader", false, javaClass.classLoader) }.getOrNull()
+        assumeTrue("ModelError.IllegalHeader 只在合併上游第一批後才有", cls != null)
+        val e = cls!!.getConstructor(String::class.java).newInstance("x-api-key") as ModelError
+        assertEquals(ConnectFailure.BadKey, ConnectFlow.failureOf(e))
     }
 
     @Test fun blockedCardGoesToConnectOnlyWhenTheAiIsMissing() {

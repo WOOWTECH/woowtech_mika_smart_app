@@ -488,7 +488,7 @@ class ModelSetupViewModel(
                 is ModelListResult.Failed -> {
                     if (r.reason != ListFailure.NotSupported && typed.isEmpty()) {
                         // WOOWTECH fork: 列表失败的原因按界面语言写(上游是 ListFailure 写死的简体中文),见 ModelErrorCopy
-                        _state.update { it.copy(form = it.form.copy(test = ListState.Failed(ModelErrorCopy.listFailure(r), ConnectFlow.failureOf(r.reason)), manual = true)) }
+                        _state.update { it.copy(form = it.form.copy(test = ListState.Failed(ModelErrorCopy.listFailure(r), ConnectFlow.failureFor(ConnectFlow.failureOf(r.reason), key)), manual = true)) }
                         return@launch
                     }
                     emptyList()
@@ -508,7 +508,7 @@ class ModelSetupViewModel(
                     listMissing = models.isEmpty() && f.isCustom,
                 )
                 if (outcome is ProbeOutcome.Failed) {
-                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(outcome.message, outcome.failure))) }
+                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(outcome.message, ConnectFlow.failureFor(outcome.failure, key)))) }
                     return@launch
                 }
                 val noTools = outcome is ProbeOutcome.NoToolCall
@@ -526,7 +526,7 @@ class ModelSetupViewModel(
             val probed = when (val r = probe(f, baseUrl, key.ifEmpty { null }, models)) {
                 is ListProbe.Blocked -> {
                     // WOOWTECH fork: 试的几个都被服务商拒了时展开模型名一栏,用户填一个确定能用的再测
-                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(r.message, r.failure), manual = it.form.manual || r.pickModel)) }
+                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(r.message, ConnectFlow.failureFor(r.failure, key)), manual = it.form.manual || r.pickModel)) }
                     return@launch
                 }
                 is ListProbe.Done -> r
