@@ -77,8 +77,10 @@ internal object BotServiceLoadErrors {
      * - 401, 403 and other 4xx stay with the website (a sign-in page may answer 401).
      * - 404 and 410 stay too (review 2026-12-27): a single-page app may answer a deep link (/c/<id>) with 404 and its normal
      *   shell, which then shows the chat. Covering it would hide a working page.
-     * - A 503 from Cloudflare ([headers] with cf-mitigated, or Server: cloudflare) is its browser check: the page passes it by
-     *   itself and moves on, so it stays visible. [headers] are the response headers; names are matched without case.
+     * - A 503 with cf-mitigated: challenge in [headers] is Cloudflare's browser check: the page passes it by itself and moves
+     *   on, so it stays visible. [headers] are the response headers; names and the value are matched without case.
+     *   Server: cloudflare alone is not enough (review 2026-12-27): every site behind Cloudflare's proxy sends it, so a real
+     *   503 from the service would never get the error page.
      */
     fun fromHttpStatus(status: Int, headers: Map<String, String>? = null): BotLoadFailure? = when (status) {
         503 -> if (isCloudflareCheck(headers)) null else BotLoadFailure.SERVER
@@ -87,11 +89,9 @@ internal object BotServiceLoadErrors {
         else -> null
     }
 
-    /** Cloudflare's own answer: a cf-mitigated header (its challenge marker) or Server: cloudflare. */
+    /** Cloudflare's challenge page: a cf-mitigated header whose value is challenge. Nothing else counts. */
     fun isCloudflareCheck(headers: Map<String, String>?): Boolean = headers.orEmpty().any { (name, value) ->
-        val key = name.trim()
-        (key.equals("cf-mitigated", ignoreCase = true) && value.isNotBlank()) ||
-            (key.equals("server", ignoreCase = true) && value.trim().equals("cloudflare", ignoreCase = true))
+        name.trim().equals("cf-mitigated", ignoreCase = true) && value.trim().equals("challenge", ignoreCase = true)
     }
 
     /**
@@ -123,29 +123,75 @@ internal object BotServiceLoadErrors {
  * kept covering a working website until Retry.
  *
  * The order of WebView's callbacks for a failed load is not the same everywhere: the failure may be reported before or after
- * onPageStarted of the error document. A failure therefore also marks the next start of the same address, until that address
- * has finished once. Pure Kotlin for BotServiceLoadErrorTest; page numbers are the activity's main-frame page counter.
+ * onPageStarted of the error document, and the two may not carry the same address string (WebResourceRequest.url has no
+ * #fragment, onPageStarted keeps it: a pairing link origin/pair#code=...). Addresses are therefore compared after [normalize],
+ * and when it is still unclear the tracker keeps the page covered (Retry always works):
+ * - A failure that does not belong to the document started last (its start is still to come) counts the next start after it
+ *   as the failed document, whatever its address. Only a document started after that one can clear the page.
+ * - A failure of the document started last (same address, same page number) is that document.
+ * - Later starts of the failed address are counted as the failed document too, until it has finished once.
+ *
+ * Pure Kotlin for BotServiceLoadErrorTest; page numbers are the activity's main-frame page counter. Addresses are kept in
+ * memory only and never shown.
  */
 internal class BotMainFrameFailures {
     private var active = false
     private var url: String? = null
     private var page = -1
-    private var finished = false
+    /** The failed document has finished: later starts are new documents. */
+    private var settled = false
+    /** The failure came before its document's start: the next start is the failed document, whatever its address. */
+    private var awaitingStart = false
+    /** [page] was moved to a start after the failure: the document finishing on it is the failed one, whatever its address. */
+    private var advanced = false
+    private var lastStartedUrl: String? = null
+    private var lastStartedPage = -1
 
     /** The main frame of [failedUrl] failed while the counter was [atPage]. */
-    fun failed(failedUrl: String?, atPage: Int) { active = true; url = failedUrl; page = atPage; finished = false }
+    fun failed(failedUrl: String?, atPage: Int) {
+        val failed = normalize(failedUrl)
+        val ofLastStarted = failed != null && atPage == lastStartedPage && failed == lastStartedUrl
+        active = true; url = failed; page = atPage; settled = false; advanced = false; awaitingStart = !ofLastStarted
+    }
 
     /** onPageStarted; [atPage] is the counter after this start. */
     fun started(startedUrl: String?, atPage: Int) {
-        if (active && !finished && startedUrl != null && startedUrl == url) page = atPage
+        val started = normalize(startedUrl)
+        lastStartedUrl = started; lastStartedPage = atPage
+        if (!active || settled) return
+        if (awaitingStart || (started != null && started == url)) { page = atPage; advanced = true }
+        awaitingStart = false
     }
 
     /** onPageFinished; true when this document had no failure of its own, so a shown error page can go. */
     fun finished(finishedUrl: String?, atPage: Int): Boolean {
         if (!active) return true
-        if (atPage == page && finishedUrl != null && finishedUrl == url) finished = true
+        if (atPage == page && (advanced || (url != null && normalize(finishedUrl) == url))) settled = true
         return atPage > page
     }
 
-    fun reset() { active = false; url = null; page = -1; finished = false }
+    fun reset() { active = false; url = null; page = -1; settled = false; awaitingStart = false; advanced = false }
+
+    companion object {
+        private val defaultPort = Regex("^(https://[^/:]+):443$|^(http://[^/:]+):80$")
+
+        /**
+         * The address for comparing only: no #fragment, scheme and host without case, no default port, no trailing slash
+         * on the path (https://bot.example/ and https://bot.example are the same). Null when blank.
+         */
+        fun normalize(url: String?): String? {
+            val noFragment = url?.trim()?.substringBefore('#')?.takeIf { it.isNotEmpty() } ?: return null
+            val queryAt = noFragment.indexOf('?')
+            val query = if (queryAt < 0) "" else noFragment.substring(queryAt)
+            var base = if (queryAt < 0) noFragment else noFragment.substring(0, queryAt)
+            val schemeEnd = base.indexOf("://")
+            if (schemeEnd > 0) {
+                val pathAt = base.indexOf('/', schemeEnd + 3).let { if (it < 0) base.length else it }
+                var authority = base.substring(0, pathAt).lowercase()
+                defaultPort.matchEntire(authority)?.let { m -> authority = m.groupValues[1].ifEmpty { m.groupValues[2] } }
+                base = authority + base.substring(pathAt)
+            }
+            return (base.trimEnd('/') + query).takeIf { it.isNotEmpty() }
+        }
+    }
 }
