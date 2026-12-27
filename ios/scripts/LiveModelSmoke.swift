@@ -67,10 +67,13 @@ struct LiveModelSmoke {
         case .redirectRejected: return "redirect_rejected"
         case .invalidResponse: return "invalid_response"
         case .incompleteResponse: return "incomplete_response"
+        case .truncatedResponse: return "truncated_response"
         case .responseTooLarge: return "response_too_large"
         case .consumerTooSlow: return "consumer_too_slow"
         case .timedOut: return "timed_out"
         case .transportFailure: return "transport_failed"
+        case .proxy(.unreachable): return "proxy_unreachable"
+        case .proxy(.authFailed): return "proxy_auth"
         }
     }
 }

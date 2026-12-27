@@ -170,6 +170,8 @@ private actor ActualModel: ChatModelClient {
         case .consumerTooSlow: return "consumerTooSlow"
         case .timedOut: return "timedOut"
         case .transportFailure: return "transportFailure"
+        case .proxy(.unreachable): return "proxyUnreachable"
+        case .proxy(.authFailed): return "proxyAuthFailed"
         }
     }
 }
