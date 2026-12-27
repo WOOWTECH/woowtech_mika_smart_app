@@ -28,11 +28,11 @@ private struct ReplayHTTPFailure: Codable {
         case .redirectRejected: kind = .redirectRejected
         case .httpStatus(let value): kind = .httpStatus; status = (100...599).contains(value) ? value : 0
         case .invalidResponse: kind = .invalidResponse
-        case .incompleteResponse: kind = .incompleteResponse
+        case .incompleteResponse, .truncatedResponse: kind = .incompleteResponse
         case .responseTooLarge: kind = .responseTooLarge
         case .consumerTooSlow: kind = .consumerTooSlow
         case .timedOut: kind = .timedOut
-        case .transportFailure: kind = .transportFailure
+        case .transportFailure, .proxy: kind = .transportFailure
         }
         statusCode = status
     }

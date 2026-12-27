@@ -1,4 +1,5 @@
 #if DEBUG && targetEnvironment(simulator) && canImport(WoowAssistant)
+import AssistantBrowser
 import AssistantPersistence
 import UIKit
 import WebKit

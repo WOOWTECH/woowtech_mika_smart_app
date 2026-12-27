@@ -129,7 +129,7 @@ public struct ChatSkillRunLimits: Sendable {
     public init(taskStepLimit: Int?) {
         let own = ChatSkillRunLimits()
         guard let limit = taskStepLimit, limit > 0 else { self = own; return }
-        self.init(modelCalls: min(own.modelCalls, limit), toolCalls: min(own.toolCalls, limit))
+        self = ChatSkillRunLimits(modelCalls: min(own.modelCalls, limit), toolCalls: min(own.toolCalls, limit))
     }
 }
 
