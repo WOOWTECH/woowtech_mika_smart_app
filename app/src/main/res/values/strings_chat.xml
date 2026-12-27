@@ -149,6 +149,8 @@
     <string name="attach_grant_hint">You can also tap “Photos” above to use the system photo picker</string>
     <string name="attach_full">Up to %1$d attachments at a time</string>
     <string name="attach_no_camera">No camera app available</string>
+    <string name="attach_camera_denied">Camera access is off, so choose a photo instead. To take photos, turn on Camera for this app in system Settings.</string>
+    <string name="attach_camera_failed">Couldn’t open the camera, so choose a photo instead</string>
     <string name="attach_gone">This attachment is no longer there</string>
     <string name="attach_importing">Adding attachments…</string>
     <string name="attach_remove">Remove %1$s</string>

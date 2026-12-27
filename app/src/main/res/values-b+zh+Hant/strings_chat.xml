@@ -105,6 +105,8 @@
     <string name="attach_grant_hint">不允許也可以點上面的「相簿」，用系統的照片選擇器</string>
     <string name="attach_full">一次最多 %1$d 個附件</string>
     <string name="attach_no_camera">沒有能拍照的相機 App</string>
+    <string name="attach_camera_denied">沒有相機權限，先改從相簿選照片；要拍照請到系統設定裡打開相機權限</string>
+    <string name="attach_camera_failed">相機打不開，先改從相簿選照片</string>
     <string name="attach_gone">這個附件已經不在了</string>
     <string name="attach_importing">正在新增附件…</string>
     <string name="attach_remove">去掉%1$s</string>
