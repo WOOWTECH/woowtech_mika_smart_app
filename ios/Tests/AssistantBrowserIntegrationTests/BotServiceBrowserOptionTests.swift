@@ -59,7 +59,7 @@ import XCTest
         XCTAssertNil(web.browserOptionURL)
     }
 
-    func testOpeningUsesTheServiceAddressAndAFailureShowsTheBlockedRow() async throws {
+    func testOpeningUsesTheServiceAddressAndAFailureSaysTheServiceDidNotLoad() async throws {
         let web = try session()
         let address = try XCTUnwrap(BotWebSession.browserOptionURL(web.service.origin))
         var opened: [URL] = []
@@ -70,10 +70,27 @@ import XCTest
         XCTAssertEqual(opened, [address])
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertFalse(web.linkBlocked, "an opened browser leaves no notice")
+        XCTAssertFalse(web.externalOpenFailed)
 
+        // Play: status = bot_services_load_failed (無法載入服務…), which also takes the place of a blocked link's line.
+        web.linkBlocked = true
         web.openServiceInBrowser(address) { url, completion in opened.append(url); completion(false) }
-        try await wait { web.linkBlocked }
+        try await wait { web.externalOpenFailed }
+        XCTAssertFalse(web.linkBlocked)
         XCTAssertEqual(opened, [address, address])
+        web.linkBlocked = true
+        XCTAssertFalse(web.externalOpenFailed, "one status line, as Play: the newer one shows")
+    }
+
+    /// Play's App Store edition shows the link's host with its port before it leaves for the browser.
+    func testTheQuestionShowsTheHostWithItsPort() throws {
+        XCTAssertEqual(BotWebSession.externalHost(try XCTUnwrap(URL(string: "https://workspace.example.invalid/a?b=c"))),
+                       "workspace.example.invalid")
+        XCTAssertEqual(BotWebSession.externalHost(try XCTUnwrap(URL(string: "https://workspace.example.invalid:8443/a"))),
+                       "workspace.example.invalid:8443")
+        XCTAssertEqual(BotWebSession.externalHost(try XCTUnwrap(URL(string: "http://other.example.invalid:80"))), "other.example.invalid:80",
+                       "a port written out shows, as Java's URI.port")
+        XCTAssertEqual(BotWebSession.externalHost(try XCTUnwrap(URL(string: "mailto:a@example.invalid"))), "")
     }
 }
 #endif

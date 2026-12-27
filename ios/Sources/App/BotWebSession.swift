@@ -40,7 +40,14 @@ enum BotTransitionText { case list, chat, reload, resume }
     @Published var downloadNotice: BotDownloadNotice?
     /// Android's status line for a main-frame navigation the service may not make (q2, E6): another site opened by a
     /// script, a scheme such as mailto:, a link too long or one the system could not open.
-    @Published var linkBlocked = false
+    @Published var linkBlocked = false {
+        // Play keeps one status line: a blocked link replaces 無法載入服務 (BotServiceActivity.kt:704).
+        didSet { if linkBlocked { externalOpenFailed = false } }
+    }
+    /// Play's status bot_services_load_failed after the system would not open a link in the browser (the external-link
+    /// question or 「在瀏覽器開啟服務網站」, BotServiceActivity.kt:448): 「無法載入服務，請檢查網址與網路後重試。」 with 重試,
+    /// shown like a page that did not load. Cleared by 重試 or another opening, as Play's status is.
+    @Published private(set) var externalOpenFailed = false
     /// Play's webLoginPrompt (BotServiceActivity.kt:249): the shown page was a sign-in form when the transition last asked.
     /// Cleared on the next committed page, as Play clears it when a page starts.
     @Published private(set) var webLoginPrompt = false
@@ -212,6 +219,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     func openResume() { begin(.resume, list: false); open(service.policy.url) }
     private func begin(_ text: BotTransitionText, list: Bool) {
         cancelExternalActions()
+        externalOpenFailed = false
         landOnList = list; cover = text; transitionFrom = pageCommits; transitionID += 1
         cancelMediaPermission(); stopMediaCapture()
     }
@@ -272,6 +280,13 @@ enum BotTransitionText { case list, chat, reload, resume }
         return Self.browserOptionURL(service.origin)
     }
 
+    /// What Play's App Store edition shows of a link before it leaves for the browser: `URI.host` and `:port` when the
+    /// address names one (BotServiceActivity.kt:440).
+    nonisolated static func externalHost(_ url: URL) -> String {
+        guard let host = url.host else { return "" }
+        return url.port.map { host + ":\($0)" } ?? host
+    }
+
     /// Play's safeExternal: an https address with a host, no user or password, at most 2,048 characters (BotOrigin.MAX_URL).
     nonisolated static func browserOptionURL(_ address: String) -> URL? {
         guard address.utf16.count <= 2_048, let url = URL(string: address), url.scheme == "https",
@@ -280,15 +295,21 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
 
     /// The service's own address in the system browser after the person agreed (Play: ACTION_VIEW, CATEGORY_BROWSABLE). The
-    /// browser keeps its own sign-in; nothing here is shared with it. A browser that would not open leaves the blocked-link row.
+    /// browser keeps its own sign-in; nothing here is shared with it. A browser that would not open says 無法載入服務 (Play).
     func openServiceInBrowser(_ url: URL, open: (URL, @escaping (Bool) -> Void) -> Void) {
         guard valid, Self.browserOptionURL(service.origin) == url else { return }
         open(url) { [weak self] opened in
             Task { @MainActor [weak self] in
                 guard let self, self.valid, !opened else { return }
-                self.linkBlocked = true
+                self.externalOpenNotOpened()
             }
         }
+    }
+
+    /// Play's onFailure { status = R.string.bot_services_load_failed } for a link the system would not open.
+    private func externalOpenNotOpened() {
+        linkBlocked = false
+        externalOpenFailed = true
     }
 
     private static let listTemplate: String? = {
@@ -566,7 +587,7 @@ enum BotTransitionText { case list, chat, reload, resume }
                 defer { externalOpenCompletionForTesting?(action.id) }
 #endif
                 guard externalActions.finish(action, binding: externalBinding, selected: externalSelected) else { return }
-                if !opened { linkBlocked = true }
+                if !opened { externalOpenNotOpened() }
             }
         }
     }
@@ -1224,7 +1245,7 @@ struct BotServiceScreen: View {
         .background(palette.background)
     }
 
-    /// Android: 「此連結不屬於設定的服務，或格式無效。」 in the status row.
+    /// Android: 「此連結不屬於設定的服務，或格式無效。」 in the status row (bot_services_navigation_blocked).
     private var blockedRow: some View {
         HStack(spacing: 8) {
             Text(t("此連結不屬於設定的服務，或格式無效。", "This link is outside the configured service or is invalid."))
@@ -1289,7 +1310,7 @@ struct BotServiceScreen: View {
                     if !web.workspaceControlsReady { header }
                     // Android's linear indicator while a page loads.
                     if web.loading { BotLinearProgress().accessibilityIdentifier("bot.loading") }
-                    if web.failed { failureRow }
+                    if web.failed || web.externalOpenFailed { failureRow }
                     if let request = web.externalRecovery { externalRecoveryRow(request.id) }
                     else if web.linkBlocked { blockedRow }
                     browserOptionRows
@@ -1415,7 +1436,7 @@ struct BotServiceScreen: View {
                 // Play's App Store edition: the host with its port and the note that the browser signs in on its own.
                 BotDialogSurface {
                     BotDialogTitle(text: t("在外部瀏覽器開啟連結？", "Open link in your browser?"))
-                    BotDialogBody(text: url.host.map { host in url.port.map { host + ":\($0)" } ?? host } ?? "")
+                    BotDialogBody(text: BotWebSession.externalHost(url))
                     BotDialogBody(text: localizer.text(.botWebExternalSessionNotice))
                     HStack(spacing: 10) {
                         BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.browserOption.cancel") { browserOption = nil }
@@ -1428,7 +1449,14 @@ struct BotServiceScreen: View {
             } else if let external, external.kind == .open {
                 BotDialogSurface {
                     BotDialogTitle(text: t("在外部瀏覽器開啟連結？", "Open link in your browser?"))
-                    BotDialogBody(text: external.url.host ?? "")
+                    // Play's App Store edition: the host with its port and the browser's own sign-in (BotServiceActivity.kt:439-443);
+                    // its other builds show the host alone.
+                    if AppEditionFeatures.serviceBrowserOption {
+                        BotDialogBody(text: BotWebSession.externalHost(external.url))
+                        BotDialogBody(text: localizer.text(.botWebExternalSessionNotice))
+                    } else {
+                        BotDialogBody(text: external.url.host ?? "")
+                    }
                     HStack(spacing: 10) {
                         BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.external.cancel") { web.cancelExternalAction(external.id) }
                         BotDialogButton(title: t("開啟", "Open"), kind: .confirm, identifier: "bot.external.open") {

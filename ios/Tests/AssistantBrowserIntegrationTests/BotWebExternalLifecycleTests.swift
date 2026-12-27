@@ -22,7 +22,9 @@ import XCTest
             completion(false)
         }
         h.session.confirmExternalOpen(action.id) { _, _ in calls += 1 }
-        try await h.wait { h.session.linkBlocked }
+        // Play: a link the system would not open says 無法載入服務 (bot_services_load_failed), not the blocked-link line.
+        try await h.wait { h.session.externalOpenFailed }
+        XCTAssertFalse(h.session.linkBlocked)
         XCTAssertEqual(calls, 1)
     }
 
@@ -182,9 +184,10 @@ import XCTest
         // than assuming a sleep or Task.yield means the callback was processed.
         try await h.wait { settled.contains(pending.id) }
         XCTAssertFalse(h.session.linkBlocked)
+        XCTAssertFalse(h.session.externalOpenFailed)
         let positive = try h.offer(.open)
         h.session.confirmExternalOpen(positive.id) { _, callback in callback(false) }
-        try await h.wait { h.session.linkBlocked }
+        try await h.wait { h.session.externalOpenFailed }
     }
 
     func testActualAnchorNavigationPreservesDraftAndRecoversOnlyAfterExplicitNewCommit() async throws {
