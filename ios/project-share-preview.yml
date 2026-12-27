@@ -7,6 +7,8 @@
 # Usage (from ios/, on a GitHub macOS runner once the owner agrees to trigger it):
 #   xcodegen dump --spec project-share-preview.yml --type json     # check the merged spec first
 #   xcodegen generate --spec project-share-preview.yml --project <temporary folder>
+#   # INFOPLIST_FILE / CODE_SIGN_ENTITLEMENTS are not rebased: copy the Configuration/ files they name
+#   # into <temporary folder>/Configuration/ (the share-preview job in .github/workflows/ios.yml does this)
 #   xcodebuild -project <temporary folder>/WoowAssistantSharePreview.xcodeproj -scheme WoowAssistant \
 #     -destination 'platform=iOS Simulator,name=<simulator>' build
 # The project is named WoowAssistantSharePreview so that a plain `generate` in ios/ writes

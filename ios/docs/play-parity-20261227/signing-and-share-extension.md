@@ -138,7 +138,7 @@ NSExtensionAttributes:
 
 在 GitHub macOS runner 怎麼驗（推送和觸發都要 owner 同意；現在沒有工作流程會用到這份規格，要另外加一個手動 scope 或一次性的 job）：
 1. 在 ios/ 跑 `xcodegen dump --spec project-share-preview.yml --type json`，確認：targets 裡有 AssistantShareExtension；WoowAssistant 的 dependencies 有它；WoowAssistant 的 CODE_SIGN_ENTITLEMENTS 是 `Configuration/WoowAssistant-SharePreview.entitlements`；name 是 WoowAssistantSharePreview。
-2. `xcodegen generate --spec project-share-preview.yml --project <暫存資料夾>`，再用 `xcodebuild -project <暫存資料夾>/WoowAssistantSharePreview.xcodeproj -scheme WoowAssistant -destination 'platform=iOS Simulator,name=<模擬器>' build`，簽章參數照 ios.yml:149。建置過了才算通過型別檢查。
+2. `xcodegen generate --spec project-share-preview.yml --project <暫存資料夾>`；XcodeGen 不會改寫 INFOPLIST_FILE／CODE_SIGN_ENTITLEMENTS 的路徑，要先把合併後 spec 裡這兩種設定指到的 Configuration/ 檔案複製到 `<暫存資料夾>/Configuration/`（ios.yml 的 share-preview job 會自動做；12/27 第一次 CI 就是缺 ShareExtension.entitlements 而失敗），再用 `xcodebuild -project <暫存資料夾>/WoowAssistantSharePreview.xcodeproj -scheme WoowAssistant -destination 'platform=iOS Simulator,name=<模擬器>' build`，簽章參數照 ios.yml:149。建置過了才算通過型別檢查。
 3. 檢查產物：`WoowAssistant.app/PlugIns/AssistantShareExtension.appex` 存在，裡面有 PrivacyInfo.xcprivacy 和三個 .lproj；用 `codesign -d --entitlements :- <appex>` 看到 application-groups。
 4. 在模擬器開 App，從「照片」分享一張圖片給「渥屋助理」，按「完成」。用 `xcrun simctl get_app_container booted io.woowtech.assistant groups` 找到 App Group 資料夾，確認 `ShareInbox/pending/<id>/manifest.json` 和 `files/` 裡有東西、`incoming/` 是空的。如果分享畫面顯示「沒辦法儲存」，就是第 3 點的 App Group 回 nil，要改設計（例如模擬器另外處理）再談 B 階段。
 5. 再分享一次大檔案，讀取中就按「取消」，確認 `incoming/` 沒有留下資料夾。

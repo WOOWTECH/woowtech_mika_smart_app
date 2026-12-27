@@ -499,6 +499,41 @@ jobs:
           out="$RUNNER_TEMP/share-preview"
           mkdir -p "$out"
           xcodegen generate --spec project-share-preview.yml --project "$out"
+          # XcodeGen rebases source paths but not INFOPLIST_FILE / CODE_SIGN_ENTITLEMENTS, which
+          # Xcode reads from $(SRCROOT) = "$out". Copy every such file the merged spec names, as
+          # release_ios.generate_project does for project.yml; the specs themselves stay unchanged.
+          python3 - "$out" <<'PY'
+          import json, shutil, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          spec = json.load(open("build/share-preview/spec.json"))
+          found = set()
+          def walk(node):
+              if isinstance(node, dict):
+                  for key, value in node.items():
+                      if key in ("INFOPLIST_FILE", "CODE_SIGN_ENTITLEMENTS") and isinstance(value, str):
+                          found.add(value)
+                      else:
+                          walk(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      walk(value)
+          walk(spec)
+          required = {"Configuration/ShareExtension.entitlements", "Configuration/ShareExtension/Info.plist",
+                      "Configuration/WoowAssistant-SharePreview.entitlements", "Configuration/Info-Debug.plist"}
+          assert required <= found, sorted(required - found)
+          for name in sorted(found):
+              source = Path(name)
+              assert not source.is_absolute() and source.parts[0] == "Configuration" and ".." not in source.parts, name
+              assert source.is_file(), name
+              (out / source).parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(source, out / source)
+              print("copied", name)
+          # Firebase resolves to the versions the Bot app was verified with, as in generate_project.
+          packages = out / "WoowAssistantSharePreview.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+          packages.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile("Configuration/BotFirebase-Package.resolved", packages / "Package.resolved")
+          PY
           xcodebuild -project "$out/WoowAssistantSharePreview.xcodeproj" -scheme WoowAssistant \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$out/dd" CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build \
