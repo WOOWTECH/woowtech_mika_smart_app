@@ -1196,7 +1196,7 @@ class ModelSetupViewModelTest {
 
     /** 中间的换行原样留下,立刻标红,两个保存动作都不发请求、也不存。 */
     @Test fun newlineInTheKeyIsRejectedAndNotSaved() = runTest {
-        listing[deepseekUrl] = deepseek
+        listing[openRouterUrl] = deepseek
         val store = store()
         val vm = vm(store)
         vm.setApiKey("sk-ab\ncd")
@@ -1215,7 +1215,7 @@ class ModelSetupViewModelTest {
 
     /** `\r` 和 `\r\n` 同样留下,不改写,也不崩溃。 */
     @Test fun crlfInTheKeyIsRejectedAndDoesNotCrash() = runTest {
-        listing[deepseekUrl] = deepseek
+        listing[openRouterUrl] = deepseek
         val store = store()
         val vm = vm(store)
         vm.setApiKey("sk-ab\r\ncd")
@@ -1235,7 +1235,7 @@ class ModelSetupViewModelTest {
 
     /** 中文前缀留下,立刻标红,测试和直接保存都不发请求、也不存。改掉之后提示跟着消失。 */
     @Test fun chinesePrefixIsRejectedAndNotSaved() = runTest {
-        listing[deepseekUrl] = deepseek
+        listing[openRouterUrl] = deepseek
         val store = store()
         val vm = vm(store)
         vm.setApiKey("密钥：sk-abc123")
@@ -1284,7 +1284,7 @@ class ModelSetupViewModelTest {
 
     /** 零宽空格去掉后按普通 Key 用,不标成非法字符。 */
     @Test fun zeroWidthSpaceIsStrippedAndTreatedAsANormalKey() = runTest {
-        listing[deepseekUrl] = deepseek
+        listing[openRouterUrl] = deepseek
         val store = store()
         val vm = vm(store)
         vm.setApiKey("sk-\u200Babc")
@@ -1298,7 +1298,7 @@ class ModelSetupViewModelTest {
 
     /** 中间的普通空格不是非法字符:照旧拿去问服务商,失败走原来的「连接失败」。 */
     @Test fun spaceInsideTheKeyStillHitsTheProvider() = runTest {
-        listing[deepseekUrl] = ModelListResult.Failed(ListFailure.Auth)
+        listing[openRouterUrl] = ModelListResult.Failed(ListFailure.Auth)
         val store = store()
         val vm = vm(store)
         vm.setApiKey("sk-1 2")
@@ -1312,7 +1312,7 @@ class ModelSetupViewModelTest {
 
     /** 换 Key 走同一套:换行和中文前缀都不保存、也不重新列模型。零宽去掉后可以换。 */
     @Test fun changeKeyRefusesNewlinesAndIllegalCharacters() = runTest {
-        listing[deepseekUrl] = deepseek
+        listing[openRouterUrl] = deepseek
         val store = store()
         val vm = vm(store)
         vm.setApiKey("sk"); vm.testAndSave(); runCurrent()
@@ -1332,7 +1332,7 @@ class ModelSetupViewModelTest {
 
     /** 列模型时头值仍抛异常:收成失败,不打掉协程,也不把异常原文(可能含 Key)露出去。 */
     @Test fun listingExceptionDoesNotCrashAndHidesTheHeaderValue() = runTest {
-        listing[deepseekUrl] = deepseek
+        listing[openRouterUrl] = deepseek
         val store = store()
         val vm = vm(store)
         vm.setApiKey("sk"); vm.testAndSave(); runCurrent()
