@@ -166,7 +166,9 @@ final class MCPConversationUITests: XCTestCase {
     }
 
     /// Leaving the app stops a tool call that is still running (held by the
-    /// fixture); like the Play build the turn stays as 已停止。 and MCP stays set
+    /// fixture). Play keeps it running in its foreground service; iOS cannot
+    /// (platform-diff D13), so since 11/23 (ChatSession.cancelMCP(leavingScreen:))
+    /// the turn ends as 沒有完成 saying why, not the person's 已停止。. MCP stays set
     /// up: the connection comes back by itself with the same tool choice.
     func testBackgroundStopsRunningToolAndReconnects() {
         // Two launches and a reconnect: 151 s in run 44300764046, over 180 s on a slower runner.
@@ -186,10 +188,11 @@ final class MCPConversationUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [dispatched], timeout: 10), .completed, "The call must be running with no approval card")
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(app.buttons["chat.send"].waitForExistence(timeout: 10))
+        // The run has ended: 停止 is gone. The bot composer shows 傳送 only with words in the draft, which is empty here.
+        waitForReplyRunning(false, in: app)
         let stopped = app.descendants(matching: .any)["chat.message.1.assistant"]
         XCTAssertTrue(stopped.waitForExistence(timeout: 10))
-        XCTAssertEqual(stopped.label, "已停止。")
+        XCTAssertEqual(stopped.label, "沒有完成\nApp 離開畫面時，iOS 會停止正在進行的 MCP 查詢，這次沒有完成。回到 App 後可以再問一次。")
         XCTAssertNotEqual(chatDraftControl(in: app).value as? String, prompt)
         navigateMikaSection("tools", in: app)
         waitForMCPServerRow(0, contains: "可用", in: app)
