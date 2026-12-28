@@ -159,7 +159,7 @@ struct CheckChatSkillTools {
         var state = SkillsState()
         try installed(skillMarkdown, into: &state)
         var catalog = ChatSkillCatalog(bundled: bundled, skills: state)
-        try expect(catalog.items.first?.name == "order-coffee" && catalog.items.count == 6, "personal skill listed first")
+        try expect(catalog.items.first?.name == "order-coffee" && catalog.items.count == 7, "personal skill listed first")
         let item = catalog.items[0]
         try expect(item.kind == "personal" && item.display == "點咖啡", "personal kind and display")
         try expect(item.description == "[unverified: check the result when trying it] 使用者要照常點咖啡時用", "trial description note")

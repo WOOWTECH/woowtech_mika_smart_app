@@ -259,9 +259,9 @@ public final class NetworkProxy: @unchecked Sendable {
         }
         let network = chain.filter { $0.domain == cfNetworkDomain }.map(\.code)
         let url = chain.filter { $0.domain == NSURLErrorDomain }.map(\.code)
-        if network.contains(where: authCodes.contains) || url.contains(NSURLErrorUserAuthenticationRequired) { return .authFailed }
+        if network.contains(where: { authCodes.contains($0) }) || url.contains(NSURLErrorUserAuthenticationRequired) { return .authFailed }
         if network.contains(where: { unreachableCodes.contains($0) || socksCodes.contains($0) }) { return .unreachable }
-        if url.contains(where: connectingCodes.contains) { return .unreachable }
+        if url.contains(where: { connectingCodes.contains($0) }) { return .unreachable }
         return nil
     }
 
