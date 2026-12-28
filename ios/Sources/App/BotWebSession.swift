@@ -1157,22 +1157,17 @@ struct BotWebSurface: View {
 /// keyboard. A full-height WK view with prevented focus reveal can leave a
 /// fixed editor obscured (CI 47053914315). The separately gated focus policy
 /// addresses reveal; this layout supplies the shorter document viewport.
-/// Their combined offset and keyboard behavior still require UI validation.
 /// No page focus, selection, content, scroll offsets or insets are rewritten here.
 private struct BotWebSurfaceView: UIViewRepresentable {
     let session: BotWebSession
-    func makeUIView(context: Context) -> UIView {
-        let container = UIView()
-        container.keyboardLayoutGuide.followsUndockedKeyboard = false
-        // Restore the enclosing host's full bounds when the keyboard dismisses;
-        // the host already respects the system (non-keyboard) safe areas.
-        container.keyboardLayoutGuide.usesBottomSafeArea = false
+    func makeUIView(context: Context) -> BotWebKeyboardContainer {
+        let container = BotWebKeyboardContainer()
         let recorder = BotTouchRecorder(target: nil, action: nil)
         recorder.cancelsTouchesInView = false; recorder.delaysTouchesBegan = false; recorder.delaysTouchesEnded = false
         container.addGestureRecognizer(recorder)
         return container
     }
-    func updateUIView(_ container: UIView, context: Context) {
+    func updateUIView(_ container: BotWebKeyboardContainer, context: Context) {
         let web = session.webView
         for case let recorder as BotTouchRecorder in container.gestureRecognizers ?? [] {
             recorder.touched = { [weak session] in session?.touchedAt = Date() }
@@ -1185,21 +1180,116 @@ private struct BotWebSurfaceView: UIViewRepresentable {
         guard container.subviews.first !== web else { return }
         container.subviews.forEach { $0.removeFromSuperview() }
         // Detaching also removes constraints to the previous container, so a
-        // cached WK view can move here without retaining its old guide anchors.
+        // cached WK view can move here without retaining its old anchors.
         web.removeFromSuperview()
         web.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(web)
-        NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: container.topAnchor),
-            web.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            web.bottomAnchor.constraint(equalTo: container.keyboardLayoutGuide.topAnchor),
-        ])
+        container.host(web)
     }
-    static func dismantleUIView(_ container: UIView, coordinator: ()) {
+    static func dismantleUIView(_ container: BotWebKeyboardContainer, coordinator: ()) {
         // Remove only children still owned by THIS presentation. A cached WKWebView
         // might already have been mounted in a newer presentation during dismissal.
         container.subviews.forEach { $0.removeFromSuperview() }
+    }
+}
+
+/// The page's container: WK fills it, and only this app's own docked keyboard
+/// (across the window's bottom edge, of plausible height; ChatKeyboardReserve,
+/// as the chat column uses) shortens WK by the part of the container it covers.
+/// A floating, split or undocked keyboard, another app's keyboard, or none
+/// leaves WK the container's full height.
+///
+/// This replaced pinning WK to `keyboardLayoutGuide.topAnchor`
+/// (usesBottomSafeArea = false, followsUndockedKeyboard = false). In CI
+/// 52249184489 (iPhone 17, iOS 26.2) that guide left WK 34 pt short of its
+/// container after the keyboard was dismissed (WK 700 in a 734 container, the
+/// home indicator's height; 734 before the field was focused), so the page no
+/// longer reached the bottom. The keyboard's own frame notifications give the
+/// same docked rule without that remainder.
+private final class BotWebKeyboardContainer: UIView {
+    private var webBottom: NSLayoutConstraint?
+    /// This app's docked keyboard in window coordinates, or nil.
+    private var keyboardInWindow: CGRect?
+    private var animationDuration = 0.25
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        observeKeyboard()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        observeKeyboard()
+    }
+
+    private func observeKeyboard() {
+        for name in [UIResponder.keyboardWillChangeFrameNotification,
+                     UIResponder.keyboardDidChangeFrameNotification,
+                     UIResponder.keyboardWillHideNotification,
+                     UIResponder.keyboardDidHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
+        }
+    }
+
+    /// Pins a just-added WK view to every edge; the bottom moves with the keyboard.
+    func host(_ web: UIView) {
+        let bottom = web.bottomAnchor.constraint(equalTo: bottomAnchor)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: topAnchor),
+            web.leadingAnchor.constraint(equalTo: leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottom,
+        ])
+        webBottom = bottom
+        applyOverlap(animated: false)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        applyOverlap(animated: false)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The container itself moved or resized under an open keyboard; set only on a change.
+        applyOverlap(animated: false)
+    }
+
+    @objc private func keyboardChanged(_ notification: Notification) {
+        let hiding = notification.name == UIResponder.keyboardWillHideNotification
+            || notification.name == UIResponder.keyboardDidHideNotification
+        let local = (notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? NSNumber)?.boolValue ?? true
+        if let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue,
+           duration > 0, duration < 2 {
+            animationDuration = duration
+        }
+        var docked: CGRect?
+        if !hiding, local, let window,
+           let end = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
+            // Keyboard frames are in screen coordinates; a window may be smaller.
+            let frame = window.convert(end, from: window.screen.coordinateSpace)
+            if ChatKeyboardReserve.isPlausible(frame, in: window.bounds) { docked = frame }
+        }
+        keyboardInWindow = docked
+        applyOverlap(animated: true)
+    }
+
+    /// The height of the container under the docked keyboard, from 0 to the container's height.
+    private var overlap: CGFloat {
+        guard let keyboardInWindow, let window else { return 0 }
+        let bottom = convert(bounds, to: window).maxY
+        return min(bounds.height, ChatKeyboardReserve.height(viewBottom: bottom, keyboardTop: keyboardInWindow.minY))
+    }
+
+    private func applyOverlap(animated: Bool) {
+        guard let webBottom else { return }
+        let constant = -overlap
+        guard abs(webBottom.constant - constant) > 0.5 else { return }
+        webBottom.constant = constant
+        guard animated, window != nil else { return }
+        UIView.animate(withDuration: animationDuration, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.layoutIfNeeded()
+        }
     }
 }
 
