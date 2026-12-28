@@ -1111,6 +1111,9 @@ final class WoowAssistantUITests: XCTestCase {
         assertMCPFeedback(contains: "權杖", in: app)
         dismissMCPDialog(in: app)
         XCTAssertFalse(app.buttons["mcp.server.0"].exists, "a refused token adds no server")
+        // The typed token makes iOS offer to save it a few seconds later; wait for that offer here so it
+        // cannot cover the next dialog (run 52249184489).
+        awaitPasswordSavePrompt(in: app, timeout: 12)
         addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", token: "fixture.Token-123_abc", in: app)
         XCTAssertTrue(mcpDialogField("mcp.dialog.name", in: app).waitForNonExistence(timeout: 10), "儲存 closes the dialog")
         assertMCPServerCount(1, in: app, timeout: 5)
@@ -1214,6 +1217,23 @@ final class WoowAssistantUITests: XCTestCase {
         return false
     }
 
+    /// Waits up to `timeout` for iOS's offer to save a typed password and turns it down; returns at once
+    /// when it shows, and quietly when it never does (iOS does not always offer).
+    private func awaitPasswordSavePrompt(in app: XCUIApplication, timeout: TimeInterval) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if dismissKnownPasswordSavePrompt(in: app) { return }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    private func passwordSavePromptVisible(in app: XCUIApplication) -> Bool {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        return [springboard, app].contains { host in
+            host.staticTexts.matching(NSPredicate(format: "label IN %@", ["要儲存密碼嗎？", "Save Password?"])).firstMatch.exists
+        }
+    }
+
     private func assertMCPFeedback(contains text: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let feedback = app.staticTexts["mcp.dialog.feedback"]
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: feedback)
@@ -1231,16 +1251,20 @@ final class WoowAssistantUITests: XCTestCase {
 
     private func revealMCP(_ element: XCUIElement, in app: XCUIApplication, upward: Bool = true,
                            recoverPasswordPrompt: Bool = false) {
-        if recoverPasswordPrompt { _ = dismissKnownPasswordSavePrompt(in: app) }
+        if recoverPasswordPrompt {
+            // iOS offers to save a typed token several seconds after its dialog closes (about 9 s on the
+            // iOS 26.2 runner of run 52249184489). While that prompt covers the app, asking XCTest whether
+            // the element is hittable fails the test ("Activation point invalid"), so look for the prompt
+            // first and ask about hittability only while it is not shown.
+            let deadline = Date().addingTimeInterval(12)
+            while Date() < deadline {
+                if dismissKnownPasswordSavePrompt(in: app) { continue }
+                if passwordSavePromptVisible(in: app) == false, element.exists, element.isHittable { break }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
         for _ in 0..<5 where !element.isHittable {
             if upward { app.swipeUp() } else { app.swipeDown() }
-        }
-        if recoverPasswordPrompt {
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element)
-            if XCTWaiter.wait(for: [ready], timeout: 5) == .completed { return }
-            // The prompt can appear after the dismissed MCP dialog is gone,
-            // including while XCTest is waiting for the next add button.
-            _ = dismissKnownPasswordSavePrompt(in: app)
         }
         waitUntilHittable(element)
     }
