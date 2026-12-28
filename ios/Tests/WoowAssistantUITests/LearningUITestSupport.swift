@@ -157,7 +157,11 @@ func navigateMikaSection(_ section: String, in app: XCUIApplication,
                          file: StaticString = #filePath, line: UInt = #line) {
     let chat = chatShownMarker(in: app)
     if section == "chat" {
-        if chat.exists && chat.isHittable { return }
+        // The full-window inbox (a phone) has 返回對話; while it is open the chat under it is not in front, even when
+        // XCTest reports the chat's header as hittable (CI 52249184489: testCancelledRunIsSavedAsStopped returned here
+        // with the inbox still open, so its 停止 tap reached the inbox). Beside the chat (an iPad) there is no 返回對話.
+        let inboxBack = app.buttons["bot.history.back"]
+        if chat.exists && chat.isHittable && !(inboxBack.exists && inboxBack.isHittable) { return }
         openInbox(in: app, file: file, line: line)
         enterChat(in: app, timeout: 10, file: file, line: line)
         return

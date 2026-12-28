@@ -229,8 +229,10 @@ final class ConversationArchiveUITests: XCTestCase {
         launch(); configure(); send("Archive original")
         navigate("settings")
         openModelSettings(in: app)
-        // Another main model of the same provider, typed in the main-model picker.
-        chooseTypedMainModel("different", provider: "model.invalid", in: app)
+        // Another main model of the same provider, typed in the main-model picker. Since 11/30 (cee97e975) a typed
+        // main model is probed first and must call the tool; ModelSetupProbeFixture passes only ui-test-model and
+        // fixture-typed, so "different" stayed in the picker as 連線失敗 (CI 52249184489).
+        chooseTypedMainModel("ui-test-model", provider: "model.invalid", in: app)
         XCTAssertFalse(app.staticTexts["settings.error"].firstMatch.exists)
         returnFromModelSettings(in: app)
         navigate("chat")
