@@ -128,6 +128,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 |---|---|---|---|---|---|---|
 | I1 | 建好的檔案放哪 | 「下載／渥屋助理」 | 「檔案」App 看得到 App 文件夾（Info-Release.plist:15-16,36-37） | differs | 否 | 平台不同，維持 |
 | I2 | 沒有無障礙、沙盒、OCR | Android 線事實檔 arch-facts-20261225.md:31（本機交接資料，不在 repo） | 本來就沒有 | same | 否 | — |
+| I3 | 說「這支手機」還是「這台裝置」 | 「手機」（例：bot_web_entry_native_notice「原生資料會保留在手機上」） | iPhone 和 iPad 一律說「這台裝置」／this device（BotDetailPanel.swift、BotWorkspaceSheets.swift 的四處、AppText bot.webEntry.nativeNotice）；BotBrand.isTablet 只剩瀏覽器預設手機版／電腦版網站在用 | ios_only | 否 | owner 12/28 本人回「全照建議」＝「iOS 一律改成『裝置』」；本機已改、未編譯 |
 
 ## 十、開關表（12/27 更新）
 

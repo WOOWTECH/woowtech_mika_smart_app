@@ -91,7 +91,7 @@ struct BotServicesSheet: View {
                 .scaledFont(size: 14).foregroundStyle(palette.secondaryInk).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
-            BotSectionLabel(text: BotBrand.isTablet ? t("這台裝置", "This device") : t("這支手機", "This phone"))
+            BotSectionLabel(text: t("這台裝置", "This device"))
             BotSettingsRow(title: BotBrand.appName(localizer), subtitle: t("對話、工具與設定", "Your conversations, tools and settings"),
                            symbol: "bubble.left.and.bubble.right", home: true, selected: selectedID == nil,
                            identifier: "bot.serviceTools.local", action: onLocal) {
@@ -111,8 +111,7 @@ struct BotServicesSheet: View {
             }
             ForEach(workspace.selectableServices) { service in
                 BotSettingsRow(title: service.name,
-                               subtitle: service.enabled ? service.origin : service.origin + "\n" + (BotBrand.isTablet
-                                   ? t("已在這台裝置中斷連線", "Disconnected on this device") : t("已在這支手機中斷連線", "Disconnected on this phone")),
+                               subtitle: service.enabled ? service.origin : service.origin + "\n" + t("已在這台裝置中斷連線", "Disconnected on this device"),
                                symbol: "link", enabled: workspace.available, home: true, selected: selectedID == service.id,
                                identifier: "bot.service.\(service.id).open",
                                action: { open(service) }) {
@@ -308,11 +307,8 @@ struct BotRetireDialog: View {
         BotDialogSurface {
             BotDialogTitle(text: serviceName.map { localizer.text(.commonDeleteName(name: $0)) }
                            ?? (remove ? t("移除服務", "Remove service") : t("登出服務", "Log out of service")))
-            BotDialogBody(text: BotBrand.isTablet
-                ? t("清除此服務在這台裝置上的 Cookie 與網頁資料，並嘗試撤銷伺服器登入。若離線，請稍後在服務的工作階段設定撤銷。其他服務與本機助理不受影響。",
-                    "Clear this service’s cookies and website data on this device. We will also try to revoke the server session; if offline, revoke it later in the service’s session settings. Other services and the local assistant are unaffected.")
-                : t("清除此服務在手機上的 Cookie 與網頁資料，並嘗試撤銷伺服器登入。若離線，請稍後在服務的工作階段設定撤銷。其他服務與本機助理不受影響。",
-                    "Clear this service’s cookies and website data on this phone. We will also try to revoke the server session; if offline, revoke it later in the service’s session settings. Other services and the local assistant are unaffected."))
+            BotDialogBody(text: t("清除此服務在這台裝置上的 Cookie 與網頁資料，並嘗試撤銷伺服器登入。若離線，請稍後在服務的工作階段設定撤銷。其他服務與本機助理不受影響。",
+                    "Clear this service’s cookies and website data on this device. We will also try to revoke the server session; if offline, revoke it later in the service’s session settings. Other services and the local assistant are unaffected."))
             HStack(spacing: 10) {
                 BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.retire.cancel", action: cancel)
                 BotDialogButton(title: t("確認", "Confirm"), kind: remove ? .destructive : .confirm, identifier: "bot.retire.confirm", action: confirm)
@@ -350,11 +346,8 @@ struct BotNotificationsSheet: View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
         BotSheetScaffold(title: t("機器人通知", "Bot notifications"), closeLabel: t("關閉", "Close"),
                          closeIdentifier: "bot.notifications.done", close: close) {
-            Text(BotBrand.isTablet
-                ? t("通知會顯示是哪個機器人回覆和內容摘要；內容由這台裝置直接向服務讀取，不經過推播服務。",
-                    "Notifications show which bot replied and the start of its reply. This device reads them from the service itself; they never pass through the push service.")
-                : t("通知會顯示是哪個機器人回覆和內容摘要；內容由手機直接向服務讀取，不經過推播服務。",
-                    "Notifications show which bot replied and the start of its reply. The phone reads them from the service itself; they never pass through the push service."))
+            Text(t("通知會顯示是哪個機器人回覆和內容摘要；內容由這台裝置直接向服務讀取，不經過推播服務。",
+                    "Notifications show which bot replied and the start of its reply. This device reads them from the service itself; they never pass through the push service."))
                 .scaledFont(size: 14).foregroundStyle(palette.secondaryInk).lineSpacing(3)
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
             BotCard {

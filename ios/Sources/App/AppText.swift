@@ -4844,7 +4844,7 @@ enum AppText: Equatable {
         case .runTimelineExportFailed: return "無法匯出用量記錄，請檢查記錄是否仍在、所選位置能否寫入。"
         case .botWebEntryTitle: return "開啟服務網站"
         case .botWebEntryNotice: return "網站有獨立的登入狀態。尚未登入時，必須在網站登入或配對才能使用工作區。"
-        case .botWebEntryNativeNotice: return "既有原生連線：%1$@。原生資料會保留在手機上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。"
+        case .botWebEntryNativeNotice: return "既有原生連線：%1$@。原生資料會保留在這台裝置上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。"
         case .botWebEntryAddress: return "服務網址（https://bot.example.com）"
         case .botWebEntryEmailTitle: return "電子信箱登入"
         case .botWebEntryEmailHelp: return "開啟服務網站後，若網站提供電子信箱登入，請在網站選擇。信箱與驗證由服務處理；部分服務可能不提供此功能。"

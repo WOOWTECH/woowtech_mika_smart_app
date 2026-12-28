@@ -15010,8 +15010,8 @@
         }
       ],
       "translations": {
-        "zh-Hant": "既有原生連線：%1$@。原生資料會保留在手機上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。",
-        "en": "Existing native connection: %1$@. Its data stays on this phone; the website uses a separate session. Choose an existing website profile below or create a separate one."
+        "zh-Hant": "既有原生連線：%1$@。原生資料會保留在這台裝置上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。",
+        "en": "Existing native connection: %1$@. Its data stays on this device; the website uses a separate session. Choose an existing website profile below or create a separate one."
       }
     },
     {

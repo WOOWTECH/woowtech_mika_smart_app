@@ -206,7 +206,8 @@ private final class ParityLearningKeys: LearningKeyStore {
     // MARK: G1 新增服務
 
     /// Play e1606772 res/values and values-b+zh+Hant (bot_web_entry.xml, bot_services.xml, bot_pairing_screen.xml), word for
-    /// word; only bot_services_qr_failed names camera access instead of Google Play services.
+    /// word; only bot_services_qr_failed names camera access instead of Google Play services, and the native notice
+    /// says 這台裝置 / this device where Play says 手機 / phone (owner 12/28: iOS always says 裝置).
     func testAddServiceWordsFollowPlay() {
         let hant = AppLocalizer(language: .traditionalChinese)
         let english = AppLocalizer(language: .english)
@@ -215,8 +216,8 @@ private final class ParityLearningKeys: LearningKeyStore {
             (.botWebEntryNotice, "網站有獨立的登入狀態。尚未登入時，必須在網站登入或配對才能使用工作區。",
              "The website has its own sign-in. If you are not signed in there, you must sign in or pair on the website to use the workspace."),
             (.botWebEntryNativeNotice(origin: "https://bot.example.com"),
-             "既有原生連線：https://bot.example.com。原生資料會保留在手機上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。",
-             "Existing native connection: https://bot.example.com. Its data stays on this phone; the website uses a separate session. Choose an existing website profile below or create a separate one."),
+             "既有原生連線：https://bot.example.com。原生資料會保留在這台裝置上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。",
+             "Existing native connection: https://bot.example.com. Its data stays on this device; the website uses a separate session. Choose an existing website profile below or create a separate one."),
             (.botWebEntryAddress, "服務網址（https://bot.example.com）", "Service origin (https://bot.example.com)"),
             (.botWebEntryEmailTitle, "電子信箱登入", "Email sign-in"),
             (.botWebEntryEmailOpen, "開啟網站登入", "Open website for sign-in"),

@@ -1509,7 +1509,7 @@
 "runTimeline.exportFailed" = "Couldn’t export the usage records. Check that the record is available and the destination is writable.";
 "bot.webEntry.title" = "Open service website";
 "bot.webEntry.notice" = "The website has its own sign-in. If you are not signed in there, you must sign in or pair on the website to use the workspace.";
-"bot.webEntry.nativeNotice" = "Existing native connection: %1$@. Its data stays on this phone; the website uses a separate session. Choose an existing website profile below or create a separate one.";
+"bot.webEntry.nativeNotice" = "Existing native connection: %1$@. Its data stays on this device; the website uses a separate session. Choose an existing website profile below or create a separate one.";
 "bot.webEntry.address" = "Service origin (https://bot.example.com)";
 "bot.webEntry.emailTitle" = "Email sign-in";
 "bot.webEntry.emailHelp" = "Open the service website and choose email sign-in there if it is available. The service handles your email and verification; some services may not offer it.";

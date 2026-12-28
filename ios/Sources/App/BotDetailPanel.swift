@@ -287,7 +287,7 @@ struct BotDetailPanel: View {
             // The site's 16:10 screen card; the local assistant has no remote screen, so it says where it runs.
             VStack(spacing: 10) {
                 BotAvatar(avatar: workspace.presentation(chat.conversationID).avatar).frame(width: 44, height: 44).opacity(0.6)
-                Text(BotBrand.isTablet ? t("在這台裝置上執行", "Runs on this device") : t("在這支手機上執行", "Runs on this phone"))
+                Text(t("在這台裝置上執行", "Runs on this device"))
                     .scaledFont(size: 13, weight: .medium).foregroundStyle(palette.ink)
                 Text(t("你送出的內容由你設定的模型服務處理。", "What you send is processed by the model service you set up."))
                     .scaledFont(size: 12).foregroundStyle(palette.secondaryInk).multilineTextAlignment(.center).padding(.horizontal, 16)
