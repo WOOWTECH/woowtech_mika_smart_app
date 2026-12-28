@@ -174,7 +174,9 @@ final class BotWebEntryUITests: XCTestCase {
         app.buttons["bot.webPair.useCode"].tap()
         let alert = app.alerts["Connect to this service?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
-        XCTAssertTrue(alert.staticTexts["Open the pairing page on https://synthetic.example.invalid? The code will be sent to this website once; its result is shown by the website."].exists)
+        // The message is longer than XCUITest's 128-character identifier limit, so match its label.
+        let message = "Open the pairing page on https://synthetic.example.invalid? The code will be sent to this website once; its result is shown by the website."
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists)
         XCTAssertTrue(alert.buttons["Create new website profile"].exists)
         XCTAssertFalse(app.webViews["bot.webview"].exists)
         alert.buttons["Cancel"].tap()
