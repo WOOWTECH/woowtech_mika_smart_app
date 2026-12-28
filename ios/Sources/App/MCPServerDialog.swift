@@ -106,7 +106,9 @@ struct MCPServerDialog: View {
 
     private func load() {
         guard let server = serverID.flatMap({ servers.server(id: $0) }) else { return }
-        name = server.record.name
+        // The server taken over from the single-server version has no name of its own; the list calls it
+        // MCP 伺服器, so the dialog starts with that name and 儲存 can keep it.
+        name = server.record.name.isEmpty ? localizer.text(.mcpServerDefaultName) : server.record.name
         url = server.session.storedEndpointText() ?? ""
         allowlist = server.session.allowlistText
         oauth = server.session.authMode == .oauth
