@@ -89,10 +89,18 @@ final class NetProxyUITests: XCTestCase {
     }
 
     private func clear(_ field: XCUIElement) {
-        let current = (field.value as? String) ?? ""
-        field.tap()
-        guard !current.isEmpty, current != field.placeholderValue else { return }
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 4))
+        // A tap in the middle of a focused field puts the cursor in the middle of a long address, and the deletes
+        // then leave its end behind (run 52249184489 kept "http://alice:s3cret@10.0.0.2:8080" half-cleared, so
+        // 儲存 stayed off). Tap at the trailing edge, where the cursor lands after the text, and check it is empty.
+        let trailing = field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5))
+        for _ in 0..<3 {
+            let current = (field.value as? String) ?? ""
+            trailing.tap()
+            guard !current.isEmpty, current != field.placeholderValue else { return }
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 4))
+        }
+        let left = (field.value as? String) ?? ""
+        XCTAssertTrue(left.isEmpty || left == field.placeholderValue, "the field must be empty; it shows \(left)")
     }
 
     private func expectLabel(of element: XCUIElement, containing text: String) {
