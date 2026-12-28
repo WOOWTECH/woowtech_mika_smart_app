@@ -32,12 +32,18 @@ COHORTS = (
     ("ui-mcp", "ui-archive"),
     ("ui-chat",),
 )
-SLICE_SECONDS = 30 * 60
-COHORT_SECONDS = 55 * 60
+# Run 52249184489 (12/28, iOS 26.2) ran out of these windows with no hung test:
+# ui-startup reached 28 of its 32 methods in 55 minutes, ui-chat 14 of 29 (its
+# streaming cases now take about 4.5 minutes each), and ui-browser 41 of 42 in
+# the 25 minutes ui-workspace left it. Successful November jobs already used
+# 46 to 60 of their minutes. The windows grow; every method keeps its own
+# 240/300 s allowance, and nothing is retried.
+SLICE_SECONDS = 40 * 60
+COHORT_SECONDS = 80 * 60
 # The document shard once held 20 native PDF methods and needed this longer
 # window; it now holds the chat attachment cases and keeps the window.
-DOCUMENTS_SLICE_SECONDS = 55 * 60
-DOCUMENTS_COHORT_SECONDS = 65 * 60
+DOCUMENTS_SLICE_SECONDS = 110 * 60
+DOCUMENTS_COHORT_SECONDS = 118 * 60
 # The startup class (iOS 26.2 finished 20 of its 22 methods in about 26
 # minutes) and the chat classes also ran past the 30-minute boundary on the
 # large and current simulators and left no result at all. They get the

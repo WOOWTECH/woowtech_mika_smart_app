@@ -251,7 +251,7 @@ class FullRegressionPlanTests(unittest.TestCase):
         row = next(r for r in self.plan['rows'] if r['slices'][0]['scope'] == 'ui-documents')
         self.assertEqual(len(row['slices']), 2)
         self.assertNotIn(row['slices'][1]['scope'], ci.LONG_SLICE_SCOPES)
-        self.assertLess(ci.DOCUMENTS_COHORT_SECONDS, 72 * 60)  # Workflow step limit.
+        self.assertLess(ci.DOCUMENTS_COHORT_SECONDS, 125 * 60)  # Workflow step limit.
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             def finish_once(command, log, seconds):
