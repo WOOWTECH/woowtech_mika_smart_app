@@ -56,6 +56,11 @@ final class ChatConversationTitleUITests: XCTestCase {
         let introduction = app.buttons["Continue"].firstMatch
         if introduction.waitForExistence(timeout: 2) { introduction.tap() }
         draft.typeText(text)
+        // typeText can return while the focused field's AX value is still a prefix (CI 52249184489 read "We" for
+        // "Weather today" right after one synthesized event; runs 47479871783/47487086199 saw the same in
+        // WoowAssistantUITests.enterChatDraft). Wait for the exact text, never retype or accept a prefix.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: draft)
+        _ = XCTWaiter.wait(for: [typed], timeout: 10)
         XCTAssertEqual(draft.value as? String, text)
         tap("chat.send")
         expect(app.staticTexts["chat.message.1.assistant"].firstMatch, labelContains: "測試回覆：" + text)
