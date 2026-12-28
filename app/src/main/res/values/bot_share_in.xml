@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Share from another app into the app (BotShareInActivity, owner 2026-12-25). -->
+<resources>
+    <string name="bot_share_in_title">Share to</string>
+    <string name="bot_share_in_preparing">Preparing what you shared…</string>
+    <string name="bot_share_in_failed">Could not read what was shared. Try sharing again.</string>
+    <string name="bot_share_in_nothing">Nothing that can be used was shared.</string>
+    <string name="bot_share_in_has_text">Text</string>
+    <string name="bot_share_in_separator">" · "</string>
+    <plurals name="bot_share_in_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="bot_share_in_refused">
+        <item quantity="one">%d file was not accepted (too large, unsupported type, or unreadable).</item>
+        <item quantity="other">%d files were not accepted (too large, unsupported type, or unreadable).</item>
+    </plurals>
+    <string name="bot_share_in_text_cut">The text was longer than %d characters, so the rest was cut.</string>
+    <string name="bot_share_in_mika_detail">Goes into the message box. You send it yourself.</string>
+    <string name="bot_share_in_service_detail">Opens the website. The text is copied for you to paste.</string>
+    <string name="bot_share_in_service_detail_files">Opens the website. The text is copied, and the files are offered when you choose files there.</string>
+    <string name="bot_share_in_no_services">No saved woowtechbot service yet.</string>
+    <string name="bot_share_in_clip_label">Shared text</string>
+    <string name="bot_share_in_copied">Copied. Paste it into the message box.</string>
+    <string name="bot_share_in_copied_and_files">Copied. Paste it into the message box. %1$s will be offered when you choose files.</string>
+    <string name="bot_share_in_files_waiting">%1$s will be offered when you choose files on the website.</string>
+    <string name="bot_share_in_offer_title">Use the files you just shared?</string>
+    <string name="bot_share_in_offer_message">You shared these files with this service. The offer is used once and ends %d minutes after sharing.</string>
+    <plurals name="bot_share_in_offer_use">
+        <item quantity="one">Use the shared file</item>
+        <item quantity="other">Use the %d shared files</item>
+    </plurals>
+    <string name="bot_share_in_offer_pick">Choose from phone</string>
+    <string name="bot_share_in_mika_no_files">This device cannot attach files to the chat. Only the text was added.</string>
+    <string name="bot_share_in_mika_waiting">The assistant is busy. What you shared goes into the message box when the current task ends.</string>
+    <string name="bot_share_in_from_self">This was shared from this app, so it was not taken in again.</string>
+</resources>

@@ -105,7 +105,10 @@ class WoowtechManifestTest {
             (0 until nodes.length).map { nodes.item(it) as Element }
         }.filter { it.getAttributeNS(androidNs, "name").startsWith(".woowbot.") }
             .associate { it.getAttributeNS(androidNs, "name") to it.getAttributeNS(androidNs, "exported") }
-        val woowtech = declared("woowtech/AndroidManifest.xml")
+        // Share from other apps (Play port 2026-12-27) is in the woowtech Play edition only, not apporoplay (no owner decision
+        // for Apporo yet); shareEntryAcceptsOnlySendAndKeepsCopiesPrivate checks it. Everything else stays the same in both.
+        val woowtech = declared("woowtech/AndroidManifest.xml") - SHARE_COMPONENTS
+        assertTrue(declared("apporoplay/AndroidManifest.xml").keys.none { it in SHARE_COMPONENTS })
         assertEquals(setOf(".woowbot.BotServicesActivity", ".woowbot.BotServiceActivity", ".woowbot.BotNativeActivity", ".woowbot.BotWebEntryActivity", ".woowbot.push.BotPushSettingsActivity",
             ".woowbot.push.BotPushRefreshJob", ".woowbot.push.BotFirebaseMessagingService"), woowtech.keys)
         assertTrue(woowtech.toString(), woowtech.values.all { it == "false" })
@@ -275,7 +278,8 @@ class WoowtechManifestTest {
         // The browser entry is the one exported activity; woowtechbot's pages (owner 2026-11-29) take no outside intents.
         val entries = (0 until activities.length).map { activities.item(it) as Element }
         val entry = entries.single { it.getAttributeNS(androidNs, "name") == activityName }
-        entries.filter { it !== entry }.forEach {
+        // woowtech's share entry is the one other exported activity; shareEntryAcceptsOnlySendAndKeepsCopiesPrivate checks it.
+        entries.filter { it !== entry && it.getAttributeNS(androidNs, "name") != SHARE_ENTRY }.forEach {
             assertEquals("Internal activities must not be exported", "false", it.getAttributeNS(androidNs, "exported"))
             assertEquals("Internal activities must not accept external intents", 0, it.getElementsByTagName("intent-filter").length)
         }
@@ -305,7 +309,62 @@ class WoowtechManifestTest {
         }
     }
 
+    /**
+     * Owner 2026-12-25: other apps can share into the app; ported to the woowtech Play edition 2026-12-27. The entry takes
+     * ACTION_SEND / ACTION_SEND_MULTIPLE with the DEFAULT category and nothing else (no VIEW, no BROWSABLE, no scheme or host),
+     * and its copies are served by a private FileProvider. src/main stays without it, so upstream and apporoplay get no share
+     * entry. Owner 2026-12-27: the Play edition names no audio MIME type (BotShareInPolicy also refuses audio there).
+     */
+    @Test
+    fun shareEntryAcceptsOnlySendAndKeepsCopiesPrivate() {
+        val root = manifest("woowtech/AndroidManifest.xml")
+        val activities = root.getElementsByTagName("activity")
+        val entry = (0 until activities.length).map { activities.item(it) as Element }
+            .single { it.getAttributeNS(androidNs, "name") == SHARE_ENTRY }
+        assertEquals("true", entry.getAttributeNS(androidNs, "exported"))
+        assertEquals("true", entry.getAttributeNS(androidNs, "excludeFromRecents"))
+        assertFalse("no permission would let every app share", entry.hasAttributeNS(androidNs, "permission"))
+        val filters = entry.getElementsByTagName("intent-filter")
+        assertEquals(2, filters.length)
+        val actions = (0 until filters.length).map { i ->
+            val filter = filters.item(i) as Element
+            val a = filter.getElementsByTagName("action")
+            assertEquals(1, a.length)
+            val categories = filter.getElementsByTagName("category")
+            assertEquals(setOf("android.intent.category.DEFAULT"),
+                (0 until categories.length).map { (categories.item(it) as Element).getAttributeNS(androidNs, "name") }.toSet())
+            val data = filter.getElementsByTagName("data")
+            assertTrue(data.length > 0)
+            for (j in 0 until data.length) {
+                val d = data.item(j) as Element
+                assertTrue("data may only name MIME types", d.hasAttributeNS(androidNs, "mimeType"))
+                assertFalse("the Play edition takes no audio", d.getAttributeNS(androidNs, "mimeType").startsWith("audio/"))
+                for (forbidden in listOf("scheme", "host", "path", "pathPrefix", "pathPattern")) assertFalse(forbidden, d.hasAttributeNS(androidNs, forbidden))
+            }
+            (a.item(0) as Element).getAttributeNS(androidNs, "name")
+        }.toSet()
+        assertEquals(setOf("android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"), actions)
+        val providers = root.getElementsByTagName("provider")
+        val provider = (0 until providers.length).map { providers.item(it) as Element }
+            .single { it.getAttributeNS(androidNs, "name") == ".woowbot.BotShareInProvider" }
+        assertEquals("false", provider.getAttributeNS(androidNs, "exported"))
+        // FileProvider throws at process start without it; no address is granted to another app.
+        assertEquals("true", provider.getAttributeNS(androidNs, "grantUriPermissions"))
+        assertEquals("${'$'}{applicationId}.sharein", provider.getAttributeNS(androidNs, "authorities"))
+        val main = manifest("main/AndroidManifest.xml")
+        val mainActivities = main.getElementsByTagName("activity")
+        for (i in 0 until mainActivities.length) {
+            val actionsInMain = (mainActivities.item(i) as Element).getElementsByTagName("action")
+            for (j in 0 until actionsInMain.length) {
+                val name = (actionsInMain.item(j) as Element).getAttributeNS(androidNs, "name")
+                assertFalse("share entry belongs to the woowtech flavor", name == "android.intent.action.SEND" || name == "android.intent.action.SEND_MULTIPLE")
+            }
+        }
+    }
+
     private companion object {
+        const val SHARE_ENTRY = ".woowbot.BotShareInActivity"
+        val SHARE_COMPONENTS = setOf(SHARE_ENTRY, ".woowbot.BotShareInProvider")
         const val USE_EXACT_ALARM = "android.permission.USE_EXACT_ALARM"
         const val SCHEDULE_EXACT_ALARM = "android.permission.SCHEDULE_EXACT_ALARM"
     }

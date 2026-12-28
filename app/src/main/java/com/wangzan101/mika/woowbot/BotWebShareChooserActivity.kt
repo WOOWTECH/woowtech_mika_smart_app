@@ -34,7 +34,7 @@ class BotWebShareChooserActivity : Activity() {
         val pi = PendingIntent.getBroadcast(this, 0, callback, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE)
         sender = pi
         handler.postDelayed(timeout, BotWebSharePolicy.LEASE_MS)
-        try { startActivityForResult(Intent.createChooser(entry.send, null, pi.intentSender), 1) }
+        try { startActivityForResult(BotShareOut.chooser(this, entry.send, null, pi.intentSender), 1) }
         catch (_: Exception) { finishChoice(false) }
     }
     @Deprecated("Intermediary intentionally owns legacy Activity result without lifecycle registration")
