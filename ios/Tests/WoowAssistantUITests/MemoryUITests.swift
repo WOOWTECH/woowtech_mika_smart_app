@@ -246,7 +246,11 @@ final class MemoryUITests: XCTestCase {
         tap("skills.edit.notes-test", scroll: true)
         replaceEditor("skills", text: markdown(version: "ReviewedVersion"))
         saveSkillEditor()
-        XCTAssertTrue(app.buttons["skills.item.notes-test"].firstMatch.exists)
+        // Like Android's approveSkill, saving the reviewed draft leaves the page on 待確認 (E1, d4abe56e5);
+        // the approved skill is under 技能.
+        XCTAssertTrue(app.buttons["skills.draft.notes-test"].firstMatch.waitForNonExistence(timeout: 5))
+        select("skills")
+        XCTAssertTrue(app.buttons["skills.item.notes-test"].firstMatch.waitForExistence(timeout: 5))
         let enabled = app.switches["skills.enabled.notes-test"].firstMatch
         reveal(enabled)
         setSwitch(enabled, value: "0")
