@@ -189,7 +189,8 @@ jobs:
     needs: [full-regression-plan, full-regression-preflight, full-regression-build]
     if: ${{ needs.full-regression-plan.result == 'success' && needs.full-regression-preflight.result == 'success' && needs.full-regression-build.result == 'success' }}
     runs-on: macos-15
-    timeout-minutes: 95
+    # Room for the 125-minute shard step plus checkout, boot, cleanup and evidence upload (run 52249184489).
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       max-parallel: 9
@@ -228,10 +229,23 @@ jobs:
           device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime "$WOOW_SIM_RUNTIME" --device "$WOOW_SIM_DEVICE" --state build/test-simulator.json "${simulator_options[@]}")"
           printf '%s\n' "$device_id" > build/test-simulator-id.txt
           xcrun simctl bootstatus "$device_id" -b 2>&1 | tee build/simulator-boot.log
+          # The ui-browser shard's BotMobile* classes need the synthetic location and photo that
+          # ios-mobile-capability-audit.yml gives its simulator (run 52249184489 had neither).
+          xcrun simctl location "$device_id" set 12.345,-98.765
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct, zlib
+          def chunk(kind, data):
+              return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+          image = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>2I5B', 37, 19, 8, 2, 0, 0, 0))
+          image += chunk(b'IDAT', zlib.compress((b'\x00' + bytes([170, 34, 204]) * 37) * 19)) + chunk(b'IEND', b'')
+          Path('build/SyntheticPurple37x19.png').write_bytes(image)
+          PY
+          xcrun simctl addmedia "$device_id" build/SyntheticPurple37x19.png
           products_dir="$(python3 scripts/ci_full_regression.py product-directory --bundle build/WoowAssistant.xctestproducts)"
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py --runtime "$WOOW_SIM_RUNTIME" --products "$products_dir"
       - name: Execute each exact shard once and verify native completion
-        timeout-minutes: 72
+        timeout-minutes: 125
         run: |
           python3 scripts/ci_full_regression.py execute \
             --row build/full/${{ matrix.id }}/full-row.json \
